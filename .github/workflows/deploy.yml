@@ -56,6 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.55.0-noble
+      options: --ipc=host
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -72,6 +73,7 @@ jobs:
       - name: Run visual & functional tests (Chromium, WebKit, Firefox)
         env:
           SKIP_BUILD: '1'
+          HOME: /root
         run: |
           if [ "${{ inputs.update_snapshots }}" = "true" ]; then
             npm run test:visual:update
