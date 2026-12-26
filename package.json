@@ -1,0 +1,42 @@
+{
+  "name": "clock",
+  "version": "1.0.0",
+  "description": "Minimalist analog clock compatible with iOS 9 through modern browsers",
+  "main": "script.js",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "check:ios9": "node scripts/check-ios9.js",
+    "test": "npm run build && npm run check:ios9 && npm run test:visual",
+    "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots",
+    "test:visual:docker": "docker run --rm -v \"$PWD:/work\" -w /work mcr.microsoft.com/playwright:v1.55.0-noble bash -c \"npm install && npm run build && npm run check:ios9 && npm run test:visual\"",
+    "test:visual:docker:update": "docker run --rm -v \"$PWD:/work\" -w /work mcr.microsoft.com/playwright:v1.55.0-noble bash -c \"npm install && npm run build && npm run test:visual:update\"",
+    "test:legacy": "node tests/legacy-matrix.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/varun-seth/clock.git"
+  },
+  "keywords": [
+    "clock",
+    "analog-clock",
+    "ios9",
+    "pwa"
+  ],
+  "author": "",
+  "license": "GPL-3.0",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/varun-seth/clock/issues"
+  },
+  "homepage": "https://github.com/varun-seth/clock#readme",
+  "devDependencies": {
+    "@playwright/test": "1.55.0",
+    "acorn": "^8.14.0",
+    "autoprefixer": "^10.4.20",
+    "clean-css": "^5.3.3",
+    "html-minifier-terser": "^7.2.0",
+    "postcss": "^8.5.3",
+    "terser": "^5.36.0"
+  }
+}

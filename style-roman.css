@@ -1,12 +1,6 @@
-.roman {
-    --tail-length-hour: 16%;
-    --tail-length-minute: 10%;
-    --tail-length-second: 16%;
-}
-
 .roman #clockContainer {
-    border-radius: 50vmin;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1000' height='1000' version='1.1'%3E%3Ccircle cx='500' cy='500' r='495' fill='none' stroke='gray' stroke-width='5'/%3E%3Ccircle cx='500' cy='500' r='465' fill='none' stroke='gray' stroke-width='5'/%3E %3Ccircle cx='500' cy='500' r='296' fill='none' stroke='gray' stroke-width='5'/%3E %3E%3Cg transform='rotate(-0.25 500 500)'%3E%3Ccircle cx='500' cy='500' r='480' fill='none' stroke='%23808080' stroke-width='30' stroke-dasharray='5,45.2654824574' /%3E%3C/g%3E %3C/svg%3E");
+    border-radius: 50%;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000' width='1000' height='1000' version='1.1'%3E%3Ccircle cx='500' cy='500' r='495' fill='none' stroke='gray' stroke-width='5'/%3E%3Ccircle cx='500' cy='500' r='465' fill='none' stroke='gray' stroke-width='5'/%3E%3Ccircle cx='500' cy='500' r='296' fill='none' stroke='gray' stroke-width='5'/%3E%3Cg transform='rotate(-0.25 500 500)'%3E%3Ccircle cx='500' cy='500' r='480' fill='none' stroke='%23808080' stroke-width='30' stroke-dasharray='5,45.2654824574'/%3E%3C/g%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: center;
     background-size: 100% 100%;
@@ -24,71 +18,75 @@
 
 .roman .legendsContainer::after {
     position: absolute;
+    left: 0;
     font-family: "Times New Roman", Times, serif;
-    font-size: 15vmin;
+    font-size: 1.5em;
     transform: translateX(-50%) scaleX(0.3);
 }
 
-.roman .legendsContainer:nth-child(1)::after {
+.roman .legend-arm:nth-child(1) .legendsContainer::after {
     content: "I";
 }
 
-.roman .legendsContainer:nth-child(2)::after {
+.roman .legend-arm:nth-child(2) .legendsContainer::after {
     content: "II";
 }
 
-.roman .legendsContainer:nth-child(3)::after {
+.roman .legend-arm:nth-child(3) .legendsContainer::after {
     content: "III";
 }
 
-.roman .legendsContainer:nth-child(4)::after {
+.roman .legend-arm:nth-child(4) .legendsContainer::after {
     content: "IV";
 }
 
-.roman .legendsContainer:nth-child(5)::after {
+.roman .legend-arm:nth-child(5) .legendsContainer::after {
     content: "V";
 }
 
-.roman .legendsContainer:nth-child(6)::after {
+.roman .legend-arm:nth-child(6) .legendsContainer::after {
     content: "VI";
 }
 
-.roman .legendsContainer:nth-child(7)::after {
+.roman .legend-arm:nth-child(7) .legendsContainer::after {
     content: "VII";
 }
 
-.roman .legendsContainer:nth-child(8)::after {
+.roman .legend-arm:nth-child(8) .legendsContainer::after {
     content: "VIII";
 }
 
-.roman .legendsContainer:nth-child(9)::after {
+.roman .legend-arm:nth-child(9) .legendsContainer::after {
     content: "IX";
 }
 
-.roman .legendsContainer:nth-child(10)::after {
+.roman .legend-arm:nth-child(10) .legendsContainer::after {
     content: "X";
 }
 
-.roman .legendsContainer:nth-child(11)::after {
+.roman .legend-arm:nth-child(11) .legendsContainer::after {
     content: "XI";
 }
 
-.roman .legendsContainer:nth-child(12)::after {
+.roman .legend-arm:nth-child(12) .legendsContainer::after {
     content: "XII";
 }
 
 .roman #hour {
     width: 3%;
+    transform: translateX(-50%) translateY(16%) scaleY(1.16);
 }
 
 .roman #minute {
     height: 49%;
     width: 2%;
+    transform: translateX(-50%) translateY(10%) scaleY(1.1);
 }
 
 .roman #second {
     width: 1%;
     height: 49.25%;
+    transform: translateX(-50%) translateY(16%) scaleY(1.16);
 }
 
 #theme-container.roman:not(.hide-date).date-inside #dateDisplay {

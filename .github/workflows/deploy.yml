@@ -1,0 +1,160 @@
+name: Build, Test & Deploy Clock
+
+on:
+  push:
+    branches: ["develop", "main"]
+  pull_request:
+    branches: ["develop", "main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & iOS 9 Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install build & lint dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build single-request minified dist/
+        run: npm run build
+
+      - name: Run strict iOS 9 ES5 & CSS gate (source + dist/)
+        run: npm run check:ios9
+
+      - name: Upload built dist/ artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: clock-dist
+          path: dist/
+          retention-days: 7
+
+  test-modern:
+    name: Modern Browsers (Playwright)
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.55.0-noble
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download built dist/
+        uses: actions/download-artifact@v4
+        with:
+          name: clock-dist
+          path: dist/
+
+      - name: Install Playwright test runner
+        run: npm install --no-audit --no-fund
+
+      - name: Run visual & functional tests (Chromium, WebKit, Firefox)
+        env:
+          SKIP_BUILD: '1'
+        run: npm run test:visual
+
+      - name: Upload Playwright screenshot gallery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-modern-playwright
+          path: test-results/
+          retention-days: 14
+
+  test-legacy-chrome:
+    name: Chrome ${{ matrix.chrome }} (${{ matrix.era }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - chrome: "48.0"
+            era: "2016 / iOS 9 era"
+          - chrome: "80.0"
+            era: "2020 cornerstone"
+          - chrome: "124.0"
+            era: "2024 cornerstone"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Download built dist/
+        uses: actions/download-artifact@v4
+        with:
+          name: clock-dist
+          path: dist/
+
+      - name: Start Selenoid Chrome ${{ matrix.chrome }} container
+        run: |
+          docker run -d \
+            --name selenoid-chrome \
+            --network host \
+            --shm-size=1g \
+            selenoid/chrome:${{ matrix.chrome }}
+
+      - name: Run full visual & functional matrix against dist/
+        env:
+          CHROME_VERSION: ${{ matrix.chrome }}
+          WEBDRIVER_URL: http://127.0.0.1:4444
+        run: node tests/legacy-matrix.js
+
+      - name: Stop browser container
+        if: always()
+        run: docker rm -f selenoid-chrome || true
+
+      - name: Upload Chrome ${{ matrix.chrome }} screenshot gallery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-chrome-${{ matrix.chrome }}
+          path: test-results/chrome-${{ matrix.chrome }}/
+          retention-days: 14
+
+  deploy:
+    name: Deploy dist/ to GitHub Pages
+    needs: [build, test-modern, test-legacy-chrome]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built dist/
+        uses: actions/download-artifact@v4
+        with:
+          name: clock-dist
+          path: dist/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v4
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

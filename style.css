@@ -1,35 +1,51 @@
 :root {
-    color-scheme: light dark;
-    /* By default prefers dark theme. */
-    --text-color: white;
+    --text-color: #ffffff;
     --text-rgb: 255, 255, 255;
-    --background-color: black;
+    --background-color: #000000;
     --background-rgb: 0, 0, 0;
-    --second-color: red;
-    --tail-length-hour: 0%;
-    --tail-length-minute: 0%;
-    --tail-length-second: 15%;
+    --second-color: #ff0000;
+    --needle-hole-color: #cccccc;
+    --input-bg: #141414;
+    --overlay-bg: rgba(0, 0, 0, 0.6);
+    --save-bg: rgba(255, 255, 255, 0.14);
 }
 
-@media (prefers-color-scheme: light) {
-    :root {
-        --text-color: black;
-        --text-rgb: 0, 0, 0;
-        --background-color: white;
-        --background-rgb: 255, 255, 255;
-    }
+html.theme-light,
+#theme-container.theme-light {
+    --text-color: #000000;
+    --text-rgb: 0, 0, 0;
+    --background-color: #ffffff;
+    --background-rgb: 255, 255, 255;
+    --second-color: #ff0000;
+    --needle-hole-color: #333333;
+    --input-bg: #f7f7f7;
+    --overlay-bg: rgba(0, 0, 0, 0.35);
+    --save-bg: rgba(0, 0, 0, 0.08);
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --text-color: white;
-        --text-rgb: 255, 255, 255;
-        --background-color: black;
-        --background-rgb: 0, 0, 0;
-    }
+html,
+body {
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+
+    background-color: var(--background-color);
+    color: var(--text-color);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
 }
 
-
+#mainContainer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
 
 @media screen and (orientation: portrait) {
     #mainContainer {
@@ -43,26 +59,12 @@
     }
 }
 
-html,
-body {
-    -webkit-user-select: none;
-    -moz-user-select: none;
-    -ms-user-select: none;
-    user-select: none;
-
-    background-color: var(--background-color);
-    color: var(--text-color);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    margin: 0;
-    padding: 0;
-    height: 100%;
-    overflow: hidden;
+#mainContainer.layout-portrait {
+    flex-direction: column;
 }
 
-#mainContainer {
-    position: absolute;
-    width: 100%;
-    height: 100%;
+#mainContainer.layout-landscape {
+    flex-direction: row;
 }
 
 #theme-container:not(.hide-date) #mainContainer {
@@ -93,6 +95,7 @@ body {
 #clockContainer {
     height: 100vmin;
     width: 100vmin;
+    font-size: 10vmin;
     overflow: hidden;
     flex-shrink: 0;
 }
@@ -125,26 +128,17 @@ body {
 }
 
 #dateDayMonth {
-    font-size: min(12vmin, 20cqmin);
+    font-size: 12vmin;
     line-height: 1;
     opacity: 0.9;
+    white-space: nowrap;
 }
 
 #dateNumber {
-    font-size: min(50vmin, 80cqmin);
+    font-size: 50vmin;
     line-height: 1;
     font-weight: 200;
     margin-top: 2vmin;
-}
-
-#dateContainer {
-    container-type: size;
-    container-name: dateBox;
-}
-
-#theme-container:not(.hide-date).date-inside #clockContainer {
-    width: 100vmin;
-    height: 100vmin;
 }
 
 #theme-container:not(.hide-date).date-inside #dateContainer {
@@ -160,49 +154,49 @@ body {
     top: 50%;
     transform: translate(-50%, -50%);
     z-index: 0;
-    border: 0.3vmin solid rgba(var(--text-rgb), 0.3);
-    border-radius: 1vmin;
+    border: 0.03em solid rgba(var(--text-rgb), 0.3);
+    border-radius: 0.1em;
     flex-direction: row;
-    gap: 1vmin;
-    padding: 0.5vmin 1vmin;
+    align-items: center;
+    padding: 0.05em 0.1em;
 }
 
 #theme-container:not(.hide-date).date-inside #dateDayMonth {
-    font-size: 4vmin;
+    font-size: 0.4em;
     line-height: 1.1;
     display: flex;
     flex-direction: column;
 }
 
 #theme-container:not(.hide-date).date-inside #dateNumber {
-    font-size: 4vmin;
+    font-size: 0.4em;
     margin-top: 0;
+    margin-left: 0.25em;
     align-self: center;
 }
 
-@media screen and (orientation: landscape) {
-    #theme-container:not(.hide-date) #clockContainer {
-        width: min(100vmin, 100vh);
-        height: min(100vmin, 100vh);
-    }
-
-    #theme-container:not(.hide-date) #dateContainer {
-        width: min(60vmin, max(15vmin, calc(100vw - min(100vmin, 100vh) - 5vmin)));
-        height: min(80vmin, 100vh);
-    }
+.hand-wrapper {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 50%;
+    pointer-events: none;
 }
 
-@media screen and (orientation: portrait) {
-    #theme-container:not(.hide-date) #clockContainer {
-        width: min(100vmin, 100vw);
-        height: min(100vmin, 100vw);
-    }
+#hour-wrapper {
+    z-index: 1;
+}
 
-    #theme-container:not(.hide-date) #dateContainer {
-        width: min(60vmin, 100vw);
-        height: min(80vmin, max(20vmin, calc(100vh - min(100vmin, 100vw) - 8vmin)));
-        margin-top: 3vmin;
-    }
+#minute-wrapper {
+    z-index: 2;
+}
+
+#second-wrapper {
+    z-index: 3;
 }
 
 #center,
@@ -210,70 +204,82 @@ body {
 #minute,
 #second {
     position: absolute;
-    background: var(--text-color);
     transform-origin: 50% 100%;
-    transform: translate(-50%, 0%);
     bottom: 50%;
     left: 50%;
-    box-shadow: 0vmin 0vmin 1vmin var(--background-color);
+    box-shadow: 0 0 0.1em var(--background-color);
 }
 
-.legends {
-    transform: translateX(-50%);
-    background: var(--text-color);
-    width: 100%;
-    height: 100%;
+#center,
+#hour,
+#minute {
+    background-color: var(--text-color);
 }
 
 #dial {
     position: absolute;
-    left: 50vmin;
     top: 0;
-    height: 100vmin;
-    width: 100vmin;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.legend-arm {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 50%;
 }
 
 .legendsContainer {
+    position: absolute;
+    top: 0;
+    left: 50%;
     opacity: 0.7;
     z-index: 0;
-    transform-origin: 0vmin 50vmin;
     width: 1%;
     height: 5%;
 }
 
+.legends {
+    transform: translateX(-50%);
+    background-color: var(--text-color);
+    width: 100%;
+    height: 100%;
+}
+
 #hour {
-    z-index: 1;
     width: 3%;
     height: 25%;
     opacity: 1;
-    transform: translateX(-50%) rotate(var(--rotation-angle-hour)) translateY(var(--tail-length-hour)) scaleY(calc(100% + var(--tail-length-hour)));
+    transform: translateX(-50%);
 }
 
 #minute {
-    z-index: 2;
     width: 2%;
     height: 50%;
-    transform: translateX(-50%) rotate(var(--rotation-angle-minute)) translateY(var(--tail-length-minute)) scaleY(calc(100% + var(--tail-length-minute)));
+    transform: translateX(-50%);
 }
 
 #second {
-    z-index: 3;
     background-color: var(--second-color);
     width: 1%;
     height: 50%;
-    transform: translateX(-50%) rotate(var(--rotation-angle-second)) translateY(var(--tail-length-second)) scaleY(calc(100% + var(--tail-length-second)));
+    transform: translateX(-50%) translateY(15%) scaleY(1.15);
 }
 
-#theme-container.seconds-mode-analog #second {
+#theme-container.seconds-mode-analog #second-wrapper {
     transition: transform 100ms ease-out 900ms;
 }
 
-#theme-container.seconds-mode-smooth #second {
+#theme-container.seconds-mode-smooth #second-wrapper {
     transition: transform 1000ms linear;
 }
 
 #center {
-    background-color: var(--text-color);
     z-index: 5;
     transform-origin: bottom left;
     transform: translate(-50%, 50%);
@@ -282,38 +288,38 @@ body {
     height: 3%;
 }
 
-#theme-container.hide-seconds #second {
+#theme-container.hide-seconds #second-wrapper {
     display: none;
 }
 
 #settingsButton {
     position: fixed;
-    right: 1rem;
-    top: 1rem;
+    right: 16px;
+    top: 16px;
     z-index: 1000;
-    background: var(--background-color);
+    background-color: var(--background-color);
     color: var(--text-color);
-    border: 1px solid rgba(var(--text-rgb), 0.12);
-    padding: 0.5rem 0.75rem;
-    border-radius: 6px;
-    font-size: 1rem;
+    border: 1px solid rgba(var(--text-rgb), 0.25);
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 16px;
+    font-family: inherit;
     opacity: 0;
     pointer-events: auto;
-    transition: opacity 100ms linear;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    appearance: none;
+    transition: opacity 150ms linear;
 }
 
 #settingsButton:hover,
 #settingsButton:focus,
-#settingsButton:focus-visible,
 #settingsButton.visible {
     opacity: 1;
     outline: 2px solid var(--text-color);
 }
 
-body.hide-cursor {
-    cursor: none;
-}
-
+body.hide-cursor,
 body.hide-cursor #settingsButton {
     cursor: none;
 }
@@ -326,103 +332,110 @@ body.hide-cursor #settingsButton {
     display: block;
 }
 
-dialog#settingsDialog {
-    border: none;
-    border-radius: 8px;
-    padding: 1rem;
-    background: var(--background-color);
-    color: var(--text-color);
-    border: 1px solid rgba(var(--text-rgb), 0.12);
-    box-shadow: 0 8px 24px rgba(var(--background-rgb), 0.35);
-}
-
-dialog::backdrop {
-    background: rgba(var(--background-rgb), 0.4);
-}
-
-dialog form {
+#settingsOverlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2000;
+    background-color: var(--overlay-bg);
     display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    font-family: inherit;
-}
-
-dialog menu {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-}
-
-dialog label {
-    color: var(--text-color);
-    font-family: inherit;
-    font-size: 3.6vmin;
-    line-height: 1.1;
-}
-
-dialog select,
-dialog button {
-    background: transparent;
-    color: var(--text-color);
-    border: 1px solid rgba(var(--text-rgb), 0.12);
-    padding: 0.4rem 0.6rem;
-    border-radius: 6px;
-    font-family: inherit;
-}
-
-dialog button#saveButton {
-    background: rgba(var(--text-rgb), 0.08);
-}
-
-#theme-container.theme-light {
-    --text-color: black;
-    --text-rgb: 0, 0, 0;
-    --background-color: white;
-    --background-rgb: 255, 255, 255;
-}
-
-#theme-container.theme-dark {
-    --text-color: white;
-    --text-rgb: 255, 255, 255;
-    --background-color: black;
-    --background-rgb: 0, 0, 0;
-}
-
-#settingsButton {
-    width: 24vmin;
-    height: 8vmin;
-    padding: 0 2vmin;
-    font-size: 5vmin;
-    border-radius: 1vmin;
-    display: inline-flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 6px 18px rgba(var(--background-rgb), 0.25);
-    transition: transform 120ms ease, opacity 100ms linear;
+    padding: 16px;
+    box-sizing: border-box;
 }
 
-dialog#settingsDialog {
-    width: 44vmin;
-    max-width: 90vmin;
-    padding: 2vmin;
-    border-radius: 1vmin;
+#settingsOverlay.hidden {
+    display: none;
 }
 
-dialog select,
-dialog button {
-    padding: 1.2vmin 1.6vmin;
-    font-size: 4vmin;
+#settingsDialog {
+    width: 300px;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    box-sizing: border-box;
+    border-radius: 10px;
+    padding: 18px;
+    background-color: var(--background-color);
+    color: var(--text-color);
+    border: 1px solid rgba(var(--text-rgb), 0.2);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
 }
 
-dialog label {
-    font-size: 3.6vmin;
+#settingsForm {
+    margin: 0;
     font-family: inherit;
-    display: block;
-    margin-bottom: 1vmin;
 }
 
-dialog label input[type="checkbox"] {
-    margin-right: 1vmin;
-    width: 3vmin;
-    height: 3vmin;
+.form-group {
+    margin-bottom: 14px;
+}
+
+#settingsDialog label {
+    display: block;
+    color: inherit;
+    font-family: inherit;
+    font-size: 15px;
+    line-height: 1.3;
+    margin-bottom: 6px;
+}
+
+#settingsDialog label.checkbox-label {
+    display: flex;
+    align-items: center;
+    margin-bottom: 0;
+    cursor: pointer;
+}
+
+#settingsDialog label.checkbox-label input[type="checkbox"] {
+    margin: 0 10px 0 0;
+    width: 18px;
+    height: 18px;
+}
+
+#settingsDialog select {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    background-color: var(--input-bg);
+    color: var(--text-color);
+    border: 1px solid rgba(var(--text-rgb), 0.22);
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 15px;
+    font-family: inherit;
+}
+
+.setting-hint {
+    margin: 6px 0 0 0;
+    font-size: 12px;
+    line-height: 1.35;
+    opacity: 0.75;
+}
+
+.dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 18px;
+}
+
+#settingsDialog button {
+    background-color: transparent;
+    color: var(--text-color);
+    border: 1px solid rgba(var(--text-rgb), 0.24);
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 15px;
+    font-family: inherit;
+    cursor: pointer;
+    appearance: none;
+}
+
+#settingsDialog button#saveButton {
+    margin-left: 10px;
+    background-color: var(--save-bg);
 }

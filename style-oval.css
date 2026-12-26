@@ -3,7 +3,7 @@
     width: 1%;
 }
 
-.oval .legendsContainer:last-child .legends {
+.oval .legend-arm:last-child .legends {
     width: 250%;
     background-color: transparent;
     background-image: linear-gradient(to right, var(--text-color) 40%, var(--background-color) 40%, var(--background-color) 60%, var(--text-color) 60%);

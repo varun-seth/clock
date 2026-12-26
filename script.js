@@ -1,620 +1,787 @@
-function addLegend(hour) {
-    let dial = document.getElementById('dial');
-    let element = document.createElement("DIV");
-    element.classList.add("legendsContainer");
-    let innerElement = document.createElement("DIV");
-    element.style.position = "absolute";
-    innerElement.classList.add("legends");
-    let degree = hour * 30;
-    element.style.transform = `rotate(${degree}deg)`;
-    dial.appendChild(element);
-    element.appendChild(innerElement);
-}
+(function () {
+    'use strict';
 
-for (let i = 0; i < 12; i++) {
-    addLegend(i + 1);
-}
+    var STYLES = [
+        'pill',
+        'oval',
+        'roman',
+        'ank',
+        'pike'
+    ];
+    var THEMES = ['system', 'light', 'dark'];
+    var SECONDS_MODES = ['digital', 'analog', 'smooth'];
+    var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-let lastSecondRotation = 0;
-let rotationOffset = 0;
+    var container = document.getElementById('theme-container');
+    var mainContainer = document.getElementById('mainContainer');
+    var clockContainer = document.getElementById('clockContainer');
+    var dial = document.getElementById('dial');
+    var hourWrapper = document.getElementById('hour-wrapper');
+    var minuteWrapper = document.getElementById('minute-wrapper');
+    var secondWrapper = document.getElementById('second-wrapper');
+    var dateContainer = document.getElementById('dateContainer');
+    var dateDisplay = document.getElementById('dateDisplay');
+    var dateDayMonth = document.getElementById('dateDayMonth');
+    var dateNumber = document.getElementById('dateNumber');
 
-function updateDate() {
-    let date = new Date();
-    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var settingsButton = document.getElementById('settingsButton');
+    var settingsOverlay = document.getElementById('settingsOverlay');
+    var settingsForm = document.getElementById('settingsForm');
+    var styleSelect = document.getElementById('styleSelect');
+    var themeSelect = document.getElementById('themeSelect');
+    var secondsCheckbox = document.getElementById('secondsCheckbox');
+    var secondsModeContainer = document.getElementById('secondsModeContainer');
+    var secondsModeSelect = document.getElementById('secondsModeSelect');
+    var dateCheckbox = document.getElementById('dateCheckbox');
+    var saveButton = document.getElementById('saveButton');
+    var cancelButton = document.getElementById('cancelButton');
 
-    let dayOfWeek = days[date.getDay()];
-    let month = months[date.getMonth()];
-    let dateNumber = date.getDate();
+    var lastSecondRotation = 0;
+    var rotationOffset = 0;
+    var clockTimer = null;
+    var cursorTimeout = null;
+    var hideSettingsTimer = null;
 
-    let dayMonthElement = document.getElementById('dateDayMonth');
-    let dateNumberElement = document.getElementById('dateNumber');
+    var activeTheme = 'dark';
+    var activeSecondsMode = 'analog';
+    var lastRenderedDateKey = '';
 
-    const container = document.getElementById('theme-container');
-    const isDateInside = container && container.classList.contains('date-inside');
+    var previousStyle = null;
+    var previousTheme = null;
+    var previousSeconds = null;
+    var previousSecondsMode = null;
+    var previousDate = null;
+    var isSettingsOpen = false;
 
-    if (dayMonthElement) {
-        if (isDateInside) {
-            dayMonthElement.innerHTML = `<span style="color: red;">${dayOfWeek}</span>`;
+    var systemLightQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+
+    function safeGetStorage(key) {
+        try {
+            return window.localStorage.getItem(key);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function safeSetStorage(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+        } catch (e) {
+            // Ignore storage errors (e.g. iOS Private Browsing)
+        }
+    }
+
+    function parseParamString(raw) {
+        var params = {};
+        if (!raw) {
+            return params;
+        }
+        var str = raw;
+        if (str.charAt(0) === '#') {
+            str = str.slice(1);
+        }
+        if (str.charAt(0) === '/') {
+            str = str.slice(1);
+        }
+        if (str.charAt(0) === '?') {
+            str = str.slice(1);
+        }
+        if (!str) {
+            return params;
+        }
+        var pairs = str.split('&');
+        for (var i = 0; i < pairs.length; i++) {
+            if (!pairs[i]) {
+                continue;
+            }
+            var eqIdx = pairs[i].indexOf('=');
+            var rawKey = eqIdx === -1 ? pairs[i] : pairs[i].slice(0, eqIdx);
+            var rawVal = eqIdx === -1 ? '' : pairs[i].slice(eqIdx + 1);
+            try {
+                var key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+                var val = decodeURIComponent(rawVal.replace(/\+/g, ' '));
+                params[key] = val;
+            } catch (e) {
+                // Ignore malformed query component
+            }
+        }
+        return params;
+    }
+
+    function getCurrentUrlParams() {
+        var searchParams = parseParamString(window.location.search);
+        var hashParams = parseParamString(window.location.hash);
+        var merged = {};
+        var key;
+        for (key in searchParams) {
+            if (Object.prototype.hasOwnProperty.call(searchParams, key)) {
+                merged[key] = searchParams[key];
+            }
+        }
+        for (key in hashParams) {
+            if (Object.prototype.hasOwnProperty.call(hashParams, key)) {
+                merged[key] = hashParams[key];
+            }
+        }
+        return merged;
+    }
+
+    function getQueryParam(name) {
+        var params = getCurrentUrlParams();
+        return Object.prototype.hasOwnProperty.call(params, name) ? params[name] : null;
+    }
+
+    function updateUrlParameters(updates) {
+        var params = getCurrentUrlParams();
+        var key;
+        for (key in updates) {
+            if (Object.prototype.hasOwnProperty.call(updates, key)) {
+                params[key] = String(updates[key]);
+            }
+        }
+        var parts = [];
+        for (key in params) {
+            if (Object.prototype.hasOwnProperty.call(params, key)) {
+                parts.push(encodeURIComponent(key) + '=' + encodeURIComponent(params[key]));
+            }
+        }
+        var nextHash = parts.length ? '#' + parts.join('&') : '';
+        var nextUrl = window.location.pathname + nextHash;
+        try {
+            if (window.history && window.history.pushState) {
+                window.history.pushState({}, '', nextUrl);
+                return;
+            }
+        } catch (e) {
+            // Fall back to location.hash on file:// origins
+        }
+        window.location.hash = nextHash;
+    }
+
+    function updateUrlParameter(name, value) {
+        var update = {};
+        update[name] = value;
+        updateUrlParameters(update);
+    }
+
+    function setTransform(element, value) {
+        if (!element) {
+            return;
+        }
+        element.style.webkitTransform = value;
+        element.style.transform = value;
+    }
+
+    function removeClasses(element, classNames) {
+        if (!element) {
+            return;
+        }
+        for (var i = 0; i < classNames.length; i++) {
+            element.classList.remove(classNames[i]);
+        }
+    }
+
+    function buildDial() {
+        if (!dial) {
+            return;
+        }
+        dial.innerHTML = '';
+        for (var i = 1; i <= 12; i++) {
+            var arm = document.createElement('div');
+            arm.className = 'legend-arm';
+            setTransform(arm, 'rotate(' + (i * 30) + 'deg)');
+
+            var legendContainer = document.createElement('div');
+            legendContainer.className = 'legendsContainer';
+
+            var legend = document.createElement('div');
+            legend.className = 'legends';
+
+            legendContainer.appendChild(legend);
+            arm.appendChild(legendContainer);
+            dial.appendChild(arm);
+        }
+    }
+
+    function getStyleFromUrlOrDefault() {
+        var style = getQueryParam('style');
+        if (!style) {
+            style = safeGetStorage('style') || STYLES[0];
+        }
+        if (STYLES.indexOf(style) === -1) {
+            style = STYLES[0];
+        }
+        return style;
+    }
+
+    function getThemeFromUrlOrDefault() {
+        var theme = getQueryParam('theme');
+        if (!theme) {
+            theme = safeGetStorage('theme') || 'dark';
+        }
+        if (THEMES.indexOf(theme) === -1) {
+            theme = 'dark';
+        }
+        return theme;
+    }
+
+    function getSecondsFromUrlOrDefault() {
+        var seconds = getQueryParam('seconds');
+        if (seconds === null) {
+            seconds = safeGetStorage('seconds');
+            if (seconds === null) {
+                seconds = 'true';
+            }
+        }
+        return seconds === 'true';
+    }
+
+    function getSecondsModeFromUrlOrDefault() {
+        var mode = getQueryParam('secondsMode');
+        if (!mode) {
+            mode = safeGetStorage('secondsMode') || 'analog';
+        }
+        if (SECONDS_MODES.indexOf(mode) === -1) {
+            mode = 'analog';
+        }
+        return mode;
+    }
+
+    function getDateFromUrlOrDefault() {
+        var showDate = getQueryParam('date');
+        if (showDate === null) {
+            showDate = safeGetStorage('date');
+            if (showDate === null) {
+                showDate = 'true';
+            }
+        }
+        return showDate === 'true';
+    }
+
+    function syncResolvedTheme(themeName) {
+        var isLight = themeName === 'light' || (themeName === 'system' && systemLightQuery && systemLightQuery.matches);
+        if (isLight) {
+            document.documentElement.classList.add('theme-light');
+            container.classList.add('theme-light');
+            container.classList.remove('theme-dark');
         } else {
-            dayMonthElement.innerHTML = `<span style="color: red;">${dayOfWeek}</span> <span style="color: gray;">${month}</span>`;
-        }
-    }
-    if (dateNumberElement) {
-        dateNumberElement.textContent = dateNumber;
-    }
-}
-
-function checkDateDisplayMode() {
-    const container = document.getElementById('theme-container');
-    if (!container) return;
-
-    const showDate = getDateFromUrlOrDefault();
-    if (!showDate) {
-        container.classList.add('hide-date');
-        return;
-    }
-
-    container.classList.remove('hide-date');
-
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    const isLandscape = vw > vh;
-    const minDimension = Math.min(vw, vh);
-    const clockSize = minDimension;
-
-    let availableSpace;
-    if (isLandscape) {
-        availableSpace = vw - clockSize;
-    } else {
-        availableSpace = vh - clockSize;
-    }
-
-    const minDateSize = minDimension * 0.20;
-
-    const dateDisplay = document.getElementById('dateDisplay');
-    const clockContainer = document.getElementById('clockContainer');
-    const dateContainer = document.getElementById('dateContainer');
-
-    if (availableSpace < minDateSize) {
-        container.classList.add('date-inside');
-        if (dateDisplay && clockContainer && dateDisplay.parentElement !== clockContainer) {
-            clockContainer.appendChild(dateDisplay);
-        }
-    } else {
-        container.classList.remove('date-inside');
-        if (dateDisplay && dateContainer && dateDisplay.parentElement !== dateContainer) {
-            dateContainer.appendChild(dateDisplay);
+            document.documentElement.classList.remove('theme-light');
+            container.classList.remove('theme-light');
+            container.classList.add('theme-dark');
         }
     }
 
-    updateDate();
-} function updateTime() {
-    let date = new Date();
-    let milliseconds = date.getMilliseconds();
-
-    // next tik's time, tries to be close to 1000
-    // if current ms is 007, then wait for 903 ms
-    // if current ms is 990, then wait for 1000 + 10 ms before updating time.
-    // the minimum waiting is 500ms, maximum waiting is 1500ms. 
-    // This avoids the sudden jerky animation in the beginning for caliberation.
-    let lag = milliseconds < 500 ? milliseconds : milliseconds - 1000;
-
-    let nextTime = 1000 - lag;
-
-    // This is better than setInterval (which can be slowed down by the browser due to inactivity)
-    // If two devices have same time, their clocks will visually together.
-    setTimeout(() => {
-        updateTime();
-    }, nextTime);
-
-    let hours = date.getHours();
-    let minutes = date.getMinutes();
-    let seconds = date.getSeconds();
-    let secondsRounded = Math.round(seconds + milliseconds / 1000);
-    // because of rounding 60 is possible. But it is atmost 1 second different from seconds
-
-    let hourRotation = 30 * hours + minutes / 2 + seconds / 120;
-    let minuteRotation = 6 * minutes + secondsRounded / 10;
-
-    const secondsMode = getSecondsModeFromUrlOrDefault();
-    let secondRotation;
-
-    if (secondsMode === 'smooth') {
-        secondRotation = 6 * (seconds + milliseconds / 1000);
-    } else {
-        secondRotation = 6 * secondsRounded;
-    }
-
-    if (secondsMode === 'smooth' || secondsMode === 'analog') {
-        if (secondRotation < lastSecondRotation - 180) {
-            rotationOffset += 360;
+    function applyStyle(styleName, persist, preventPush) {
+        document.title = 'Clock - ' + styleName + ' style';
+        if (container) {
+            removeClasses(container, STYLES);
+            container.classList.add(styleName);
         }
-        lastSecondRotation = secondRotation;
-        secondRotation = secondRotation + rotationOffset;
+        if (persist) {
+            safeSetStorage('style', styleName);
+        }
+        if (!preventPush) {
+            updateUrlParameter('style', styleName);
+        }
     }
 
-    document.documentElement.style.setProperty('--rotation-angle-second', `${secondRotation}deg`);
-    document.documentElement.style.setProperty('--rotation-angle-hour', `${hourRotation}deg`);
-    document.documentElement.style.setProperty('--rotation-angle-minute', `${minuteRotation}deg`);
-
-    updateDate();
-}
-
-updateTime();
-checkDateDisplayMode();
-
-window.addEventListener('resize', checkDateDisplayMode);
-let styleIndex = 0;
-
-let cursorTimeout;
-function hideCursor() {
-    document.body.classList.add('hide-cursor');
-}
-
-function showCursor() {
-    document.body.classList.remove('hide-cursor');
-    if (cursorTimeout) clearTimeout(cursorTimeout);
-    cursorTimeout = setTimeout(hideCursor, 10000);
-}
-
-document.addEventListener('mousemove', showCursor);
-document.addEventListener('mousedown', showCursor);
-document.addEventListener('keydown', showCursor);
-showCursor();
-
-styles = [
-    'pill', // Rounded corners
-    'oval',
-    'roman', // Roman numerals
-    'ank', // ank means numbers
-    'pike', // pointy design (polygon)
-];
-
-function loadStyleSheet(path) {
-    var head = document.head; // Selecting the head element
-    var link = document.createElement('link'); // Creating a link element
-
-    link.rel = 'stylesheet'; // Setting relation to stylesheet
-    link.type = 'text/css'; // Setting the type of the link element
-    link.href = path; // Setting the path of the stylesheet
-
-    head.appendChild(link); // Appending the link element to the head
-}
-
-styles.map((name) => { loadStyleSheet(`style-${name}.css`); })
-
-function applyStyle(styleName, preventPush = false) {
-    document.title = `Clock - ${styleName} style`;
-    const container = document.getElementById('theme-container');
-    if (container) {
-        // remove existing style classes but preserve theme-* classes
-        container.classList.remove(...styles);
-        container.classList.add(styleName);
-    }
-    localStorage.setItem('style', styleName);
-    if (!preventPush) {
-        const currentUrl = new URL(window.location);
-        currentUrl.searchParams.set('style', styleName);
-        history.pushState({}, '', currentUrl);
-    }
-}
-
-
-function nextStyle() {
-    styleIndex = (styleIndex + 1) % styles.length;
-    applyStyle(styles[styleIndex]);
-}
-
-function getStyleFromUrlOrDefault() {
-    const urlParams = new URLSearchParams(window.location.search);
-    let style = urlParams.get('style');
-
-    if (!style) {
-        style = localStorage.getItem('style') || styles[0];
+    function applyTheme(themeName, persist, preventPush) {
+        activeTheme = themeName;
+        syncResolvedTheme(themeName);
+        if (persist) {
+            safeSetStorage('theme', themeName);
+        }
+        if (!preventPush) {
+            updateUrlParameter('theme', themeName);
+        }
     }
 
-    let index = styles.indexOf(style);
-    if (index == -1) {
-        index = 0;
-        style = styles[0]; // Fallback to default if not found
+    function applySeconds(show, persist, preventPush) {
+        if (!container) {
+            return;
+        }
+        if (show) {
+            container.classList.remove('hide-seconds');
+        } else {
+            container.classList.add('hide-seconds');
+        }
+        if (persist) {
+            safeSetStorage('seconds', show);
+        }
+        if (!preventPush) {
+            updateUrlParameter('seconds', show);
+        }
     }
-    return style;
-}
 
-function applyStyleBoot() {
-    let style = getStyleFromUrlOrDefault();
-    styleIndex = styles.indexOf(style);
-    applyStyle(style);
-}
-
-
-applyStyleBoot();
-// Apply theme preference (default system or URL)
-function applyThemeBoot() {
-    const theme = getThemeFromUrlOrDefault();
-    // apply on boot without pushing URL/history
-    applyTheme(theme, false, true);
-}
-
-applyThemeBoot();
-
-function applySecondsBoot() {
-    const show = getSecondsFromUrlOrDefault();
-    applySeconds(show, false, true);
-}
-
-applySecondsBoot();
-
-function applySecondsModeBoot() {
-    const mode = getSecondsModeFromUrlOrDefault();
-    applySecondsMode(mode, false, true);
-}
-
-applySecondsModeBoot();
-
-function applyDateBoot() {
-    const show = getDateFromUrlOrDefault();
-    applyDate(show, false, true);
-}
-
-applyDateBoot();
-
-const settingsButton = document.getElementById('settingsButton');
-const settingsDialog = document.getElementById('settingsDialog');
-const styleSelect = document.getElementById('styleSelect');
-const themeSelect = document.getElementById('themeSelect');
-const secondsCheckbox = document.getElementById('secondsCheckbox');
-const secondsModeSelect = document.getElementById('secondsModeSelect');
-const dateCheckbox = document.getElementById('dateCheckbox');
-const saveButton = document.getElementById('saveButton');
-const cancelButton = document.getElementById('cancelButton');
-
-let hideSettingsTimer = null;
-let previousStyle = null;
-let previousTheme = null;
-let previousSeconds = null;
-let previousSecondsMode = null;
-let previousDate = null;
-let settingsSaved = false;
-
-function populateStyleOptions() {
-    if (!styleSelect) return;
-    styleSelect.innerHTML = '';
-    styles.forEach((s) => {
-        const opt = document.createElement('option');
-        opt.value = s;
-        opt.textContent = s;
-        styleSelect.appendChild(opt);
-    });
-    const current = getStyleFromUrlOrDefault();
-    styleSelect.value = current;
-}
-
-function populateThemeOptions() {
-    if (!themeSelect) return;
-    const current = getThemeFromUrlOrDefault();
-    themeSelect.value = current;
-}
-
-function getThemeFromStorageOrDefault() {
-    return localStorage.getItem('theme') || 'dark';
-}
-
-function getThemeFromUrlOrDefault() {
-    const urlParams = new URLSearchParams(window.location.search);
-    let theme = urlParams.get('theme');
-    if (!theme) {
-        theme = localStorage.getItem('theme') || 'dark';
+    function applySecondsMode(mode, persist, preventPush) {
+        if (!container) {
+            return;
+        }
+        activeSecondsMode = mode;
+        removeClasses(container, ['seconds-mode-digital', 'seconds-mode-analog', 'seconds-mode-smooth']);
+        container.classList.add('seconds-mode-' + mode);
+        if (persist) {
+            safeSetStorage('secondsMode', mode);
+        }
+        if (!preventPush) {
+            updateUrlParameter('secondsMode', mode);
+        }
     }
-    if (!['system', 'light', 'dark'].includes(theme)) theme = 'dark';
-    return theme;
-}
 
-function applyTheme(themeName, persist = false, preventPush = false) {
-    // themeName: 'system'|'light'|'dark'
-    const container = document.getElementById('theme-container');
-    if (!container) return;
-    container.classList.remove('theme-light', 'theme-dark');
-    if (themeName === 'light') {
-        container.classList.add('theme-light');
-    } else if (themeName === 'dark') {
-        container.classList.add('theme-dark');
-    } else {
-        // system: don't add theme override so media queries take effect
+    function applyDate(show, persist, preventPush) {
+        if (!container) {
+            return;
+        }
+        if (show) {
+            container.classList.remove('hide-date');
+        } else {
+            container.classList.add('hide-date');
+        }
+        if (persist) {
+            safeSetStorage('date', show);
+        }
+        if (!preventPush) {
+            updateUrlParameter('date', show);
+        }
+        updateLayout();
     }
-    if (persist) {
-        localStorage.setItem('theme', themeName);
-    }
-    if (!preventPush) {
-        const currentUrl = new URL(window.location);
-        currentUrl.searchParams.set('theme', themeName);
-        history.pushState({}, '', currentUrl);
-    }
-}
 
-function getSecondsFromUrlOrDefault() {
-    const urlParams = new URLSearchParams(window.location.search);
-    let seconds = urlParams.get('seconds');
-    if (seconds === null) {
-        seconds = localStorage.getItem('seconds') || 'true';
-    }
-    return seconds === 'true';
-}
+    function updateDate(force) {
+        var date = new Date();
+        var dayOfWeek = DAYS[date.getDay()];
+        var month = MONTHS[date.getMonth()];
+        var num = date.getDate();
+        var isDateInside = container && container.classList.contains('date-inside');
+        var dateKey = dayOfWeek + '|' + month + '|' + num + '|' + (isDateInside ? 'in' : 'out');
 
-function getSecondsModeFromUrlOrDefault() {
-    const urlParams = new URLSearchParams(window.location.search);
-    let mode = urlParams.get('secondsMode');
-    if (!mode) {
-        mode = localStorage.getItem('secondsMode') || 'analog';
-    }
-    if (!['digital', 'analog', 'smooth'].includes(mode)) mode = 'analog';
-    return mode;
-}
+        if (!force && dateKey === lastRenderedDateKey) {
+            return;
+        }
+        lastRenderedDateKey = dateKey;
 
-function getDateFromUrlOrDefault() {
-    const urlParams = new URLSearchParams(window.location.search);
-    let showDate = urlParams.get('date');
-    if (showDate === null) {
-        showDate = localStorage.getItem('date') || 'true';
+        if (dateDayMonth) {
+            if (isDateInside) {
+                dateDayMonth.innerHTML = '<span style="color: red;">' + dayOfWeek + '</span>';
+            } else {
+                dateDayMonth.innerHTML = '<span style="color: red;">' + dayOfWeek + '</span> <span style="color: gray;">' + month + '</span>';
+            }
+        }
+        if (dateNumber) {
+            dateNumber.textContent = String(num);
+        }
     }
-    return showDate === 'true';
-}
 
-function applySeconds(show, persist = false, preventPush = false) {
-    const container = document.getElementById('theme-container');
-    if (!container) return;
-    if (show) {
-        container.classList.remove('hide-seconds');
-    } else {
-        container.classList.add('hide-seconds');
-    }
-    if (persist) {
-        localStorage.setItem('seconds', show);
-    }
-    if (!preventPush) {
-        const currentUrl = new URL(window.location);
-        currentUrl.searchParams.set('seconds', show);
-        history.pushState({}, '', currentUrl);
-    }
-}
+    function updateLayout() {
+        if (!container || !clockContainer) {
+            return;
+        }
 
-function applySecondsPreview(show) {
-    applySeconds(show, false, true);
-}
+        var vw = window.innerWidth || document.documentElement.clientWidth || 320;
+        var vh = window.innerHeight || document.documentElement.clientHeight || 320;
+        var isLandscape = vw > vh;
+        var minDimension = Math.min(vw, vh);
+        var vmin = minDimension / 100;
 
-function applySecondsMode(mode, persist = false, preventPush = false) {
-    const container = document.getElementById('theme-container');
-    if (!container) return;
-    container.classList.remove('seconds-mode-digital', 'seconds-mode-analog', 'seconds-mode-smooth');
-    container.classList.add(`seconds-mode-${mode}`);
-    if (persist) {
-        localStorage.setItem('secondsMode', mode);
+        if (mainContainer) {
+            if (isLandscape) {
+                mainContainer.classList.add('layout-landscape');
+                mainContainer.classList.remove('layout-portrait');
+            } else {
+                mainContainer.classList.add('layout-portrait');
+                mainContainer.classList.remove('layout-landscape');
+            }
+        }
+
+        clockContainer.style.width = minDimension + 'px';
+        clockContainer.style.height = minDimension + 'px';
+        clockContainer.style.fontSize = (minDimension / 10) + 'px';
+
+        if (container.classList.contains('hide-date')) {
+            container.classList.remove('date-inside');
+            if (dateDisplay && dateContainer && dateDisplay.parentNode !== dateContainer) {
+                dateContainer.appendChild(dateDisplay);
+            }
+            return;
+        }
+
+        var availableSpace = isLandscape ? (vw - minDimension) : (vh - minDimension);
+        var minDateSize = minDimension * 0.20;
+
+        if (availableSpace < minDateSize) {
+            container.classList.add('date-inside');
+            if (dateDisplay && dateDisplay.parentNode !== clockContainer) {
+                clockContainer.appendChild(dateDisplay);
+            }
+            if (dateDayMonth) {
+                dateDayMonth.style.fontSize = '';
+            }
+            if (dateNumber) {
+                dateNumber.style.fontSize = '';
+                dateNumber.style.marginTop = '';
+            }
+        } else {
+            container.classList.remove('date-inside');
+            if (dateDisplay && dateContainer && dateDisplay.parentNode !== dateContainer) {
+                dateContainer.appendChild(dateDisplay);
+            }
+
+            var dateW;
+            var dateH;
+            if (isLandscape) {
+                dateW = Math.min(60 * vmin, Math.max(15 * vmin, vw - minDimension - 5 * vmin));
+                dateH = Math.min(80 * vmin, vh);
+                if (dateContainer) {
+                    dateContainer.style.marginTop = '0px';
+                }
+            } else {
+                dateW = Math.min(60 * vmin, vw);
+                dateH = Math.min(80 * vmin, Math.max(20 * vmin, vh - minDimension - 8 * vmin));
+                if (dateContainer) {
+                    dateContainer.style.marginTop = (3 * vmin) + 'px';
+                }
+            }
+
+            if (dateContainer) {
+                dateContainer.style.width = dateW + 'px';
+                dateContainer.style.height = dateH + 'px';
+            }
+
+            var cqmin = Math.min(dateW, dateH) / 100;
+            if (dateDayMonth) {
+                dateDayMonth.style.fontSize = Math.min(12 * vmin, 20 * cqmin) + 'px';
+            }
+            if (dateNumber) {
+                dateNumber.style.fontSize = Math.min(50 * vmin, 80 * cqmin) + 'px';
+                dateNumber.style.marginTop = (2 * vmin) + 'px';
+            }
+        }
+
+        updateDate(true);
     }
-    if (!preventPush) {
-        const currentUrl = new URL(window.location);
-        currentUrl.searchParams.set('secondsMode', mode);
-        history.pushState({}, '', currentUrl);
+
+    function updateTime() {
+        if (clockTimer) {
+            clearTimeout(clockTimer);
+            clockTimer = null;
+        }
+
+        var date = new Date();
+        var milliseconds = date.getMilliseconds();
+
+        // Keep ticks aligned to whole seconds across devices
+        var lag = milliseconds < 500 ? milliseconds : milliseconds - 1000;
+        var nextTime = 1000 - lag;
+        clockTimer = setTimeout(updateTime, nextTime);
+
+        var hours = date.getHours();
+        var minutes = date.getMinutes();
+        var seconds = date.getSeconds();
+        var secondsRounded = Math.round(seconds + milliseconds / 1000);
+
+        var hourRotation = 30 * hours + minutes / 2 + seconds / 120;
+        var minuteRotation = 6 * minutes + secondsRounded / 10;
+
+        var secondRotation;
+        if (activeSecondsMode === 'smooth') {
+            secondRotation = 6 * (seconds + milliseconds / 1000);
+        } else {
+            secondRotation = 6 * secondsRounded;
+        }
+
+        if (activeSecondsMode === 'smooth' || activeSecondsMode === 'analog') {
+            if (secondRotation < lastSecondRotation - 180) {
+                rotationOffset += 360;
+            }
+            lastSecondRotation = secondRotation;
+            secondRotation = secondRotation + rotationOffset;
+        }
+
+        setTransform(hourWrapper, 'rotate(' + hourRotation + 'deg)');
+        setTransform(minuteWrapper, 'rotate(' + minuteRotation + 'deg)');
+        setTransform(secondWrapper, 'rotate(' + secondRotation + 'deg)');
+
+        updateDate(false);
     }
-}
 
-function applyDate(show, persist = false, preventPush = false) {
-    const container = document.getElementById('theme-container');
-    if (!container) return;
-    if (show) {
-        container.classList.remove('hide-date');
-    } else {
-        container.classList.add('hide-date');
+    function hideCursor() {
+        document.body.classList.add('hide-cursor');
     }
-    if (persist) {
-        localStorage.setItem('date', show);
+
+    function showCursor() {
+        document.body.classList.remove('hide-cursor');
+        if (cursorTimeout) {
+            clearTimeout(cursorTimeout);
+        }
+        cursorTimeout = setTimeout(hideCursor, 10000);
     }
-    if (!preventPush) {
-        const currentUrl = new URL(window.location);
-        currentUrl.searchParams.set('date', show);
-        history.pushState({}, '', currentUrl);
+
+    function hideSettingsButton() {
+        if (!settingsButton) {
+            return;
+        }
+        settingsButton.classList.remove('visible');
+        if (hideSettingsTimer) {
+            clearTimeout(hideSettingsTimer);
+            hideSettingsTimer = null;
+        }
     }
-    checkDateDisplayMode();
-}
 
-function applyDatePreview(show) {
-    applyDate(show, false, true);
-}
+    function showSettingsButton() {
+        if (!settingsButton || isSettingsOpen) {
+            return;
+        }
+        settingsButton.classList.add('visible');
+        if (hideSettingsTimer) {
+            clearTimeout(hideSettingsTimer);
+        }
+        hideSettingsTimer = setTimeout(hideSettingsButton, 5000);
+    }
 
-function applySecondsModePreview(mode) {
-    applySecondsMode(mode, false, true);
-}
-
-function populateSecondsCheckbox() {
-    if (!secondsCheckbox) return;
-    const current = getSecondsFromUrlOrDefault();
-    secondsCheckbox.checked = current;
-    updateSecondsModeVisibility(current);
-}
-
-function updateSecondsModeVisibility(showSeconds) {
-    const secondsModeContainer = document.getElementById('secondsModeContainer');
-    if (secondsModeContainer) {
+    function updateSecondsModeVisibility(showSeconds) {
+        if (!secondsModeContainer) {
+            return;
+        }
         if (showSeconds) {
             secondsModeContainer.classList.add('visible');
         } else {
             secondsModeContainer.classList.remove('visible');
         }
     }
-}
 
-function populateSecondsModeSelect() {
-    const select = document.getElementById('secondsModeSelect');
-    if (!select) return;
-    const current = getSecondsModeFromUrlOrDefault();
-    select.value = current;
-}
-
-function populateDateCheckbox() {
-    if (!dateCheckbox) return;
-    const current = getDateFromUrlOrDefault();
-    dateCheckbox.checked = current;
-}
-
-function applyStylePreview(styleName) {
-    // Apply visual preview without persisting to localStorage or history
-    document.title = `Clock - ${styleName} style`;
-    const container = document.getElementById('theme-container');
-    if (!container) return;
-    // remove any other style classes (but keep theme classes)
-    container.classList.remove(...styles);
-    container.classList.add(styleName);
-    // update styleIndex so nextStyle/other code remains consistent
-    const idx = styles.indexOf(styleName);
-    if (idx !== -1) styleIndex = idx;
-}
-
-function showSettingsButton() {
-    if (!settingsButton) return;
-    settingsButton.classList.add('visible');
-    if (hideSettingsTimer) clearTimeout(hideSettingsTimer);
-    hideSettingsTimer = setTimeout(() => {
-        hideSettingsButton();
-    }, 5000);
-}
-
-function hideSettingsButton() {
-    if (!settingsButton) return;
-    settingsButton.classList.remove('visible');
-    if (hideSettingsTimer) {
-        clearTimeout(hideSettingsTimer);
-        hideSettingsTimer = null;
+    function populateSettingsForm() {
+        if (styleSelect) {
+            styleSelect.innerHTML = '';
+            for (var i = 0; i < STYLES.length; i++) {
+                var opt = document.createElement('option');
+                opt.value = STYLES[i];
+                opt.textContent = STYLES[i];
+                styleSelect.appendChild(opt);
+            }
+            styleSelect.value = previousStyle;
+        }
+        if (themeSelect) {
+            themeSelect.value = previousTheme;
+        }
+        if (secondsCheckbox) {
+            secondsCheckbox.checked = previousSeconds;
+            updateSecondsModeVisibility(previousSeconds);
+        }
+        if (secondsModeSelect) {
+            secondsModeSelect.value = previousSecondsMode;
+        }
+        if (dateCheckbox) {
+            dateCheckbox.checked = previousDate;
+        }
     }
-}
 
-if (document.body) {
-    document.addEventListener('click', (e) => {
-        if (settingsButton && (e.target === settingsButton || settingsButton.contains(e.target))) return;
-        if (settingsDialog && settingsDialog.contains && settingsDialog.contains(e.target)) return;
-        showSettingsButton();
-    });
-}
-
-if (settingsButton) {
-    settingsButton.addEventListener('click', (e) => {
-        e.stopPropagation();
+    function openSettings() {
+        if (!settingsOverlay) {
+            return;
+        }
         previousStyle = getStyleFromUrlOrDefault();
         previousTheme = getThemeFromUrlOrDefault();
         previousSeconds = getSecondsFromUrlOrDefault();
         previousSecondsMode = getSecondsModeFromUrlOrDefault();
         previousDate = getDateFromUrlOrDefault();
-        settingsSaved = false;
-        populateStyleOptions();
-        populateThemeOptions();
-        populateSecondsCheckbox();
-        populateSecondsModeSelect();
-        populateDateCheckbox();
-        if (settingsDialog && settingsDialog.showModal) {
-            settingsDialog.showModal();
-        }
-    });
-}
 
-if (saveButton) {
-    saveButton.addEventListener('click', (e) => {
-        settingsSaved = true;
-        if (styleSelect && styleSelect.value) {
-            applyStyle(styleSelect.value);
-        }
-        if (themeSelect && themeSelect.value) {
-            applyTheme(themeSelect.value, true);
-        }
-        if (secondsCheckbox) {
-            applySeconds(secondsCheckbox.checked, true);
-        }
-        if (secondsModeSelect && secondsModeSelect.value) {
-            applySecondsMode(secondsModeSelect.value, true);
-        }
-        if (dateCheckbox) {
-            applyDate(dateCheckbox.checked, true);
-        }
-        if (settingsDialog && settingsDialog.close) settingsDialog.close();
+        populateSettingsForm();
+        isSettingsOpen = true;
+        settingsOverlay.classList.remove('hidden');
         hideSettingsButton();
-    });
-}
 
-if (cancelButton) {
-    cancelButton.addEventListener('click', (e) => {
-        // closing without saving will trigger the dialog close handler which will revert
-        if (settingsDialog && settingsDialog.close) settingsDialog.close();
-    });
-}
-
-if (styleSelect) {
-    styleSelect.addEventListener('change', (e) => {
-        const val = e.target.value;
-        applyStylePreview(val);
-    });
-}
-
-if (themeSelect) {
-    themeSelect.addEventListener('change', (e) => {
-        const val = e.target.value;
-        applyThemePreview(val);
-    });
-}
-
-if (secondsCheckbox) {
-    secondsCheckbox.addEventListener('change', (e) => {
-        const val = e.target.checked;
-        applySecondsPreview(val);
-        updateSecondsModeVisibility(val);
-    });
-}
-
-if (secondsModeSelect) {
-    secondsModeSelect.addEventListener('change', (e) => {
-        const val = e.target.value;
-        applySecondsModePreview(val);
-    });
-}
-
-if (dateCheckbox) {
-    dateCheckbox.addEventListener('change', (e) => {
-        const val = e.target.checked;
-        applyDatePreview(val);
-    });
-}
-
-if (settingsDialog) {
-    settingsDialog.addEventListener('close', (e) => {
-        if (!settingsSaved) {
-            if (previousStyle) applyStylePreview(previousStyle);
-            if (previousTheme) applyThemePreview(previousTheme);
-            if (previousSeconds !== null) applySecondsPreview(previousSeconds);
-            if (previousSecondsMode) applySecondsModePreview(previousSecondsMode);
-            if (previousDate !== null) applyDatePreview(previousDate);
+        if (styleSelect) {
+            try {
+                styleSelect.focus();
+            } catch (e) {
+                // Ignore focus error on touch devices
+            }
         }
-        settingsSaved = false;
+    }
+
+    function closeSettings(revert) {
+        if (!settingsOverlay || !isSettingsOpen) {
+            return;
+        }
+        isSettingsOpen = false;
+        settingsOverlay.classList.add('hidden');
+
+        if (revert) {
+            if (previousStyle !== null) {
+                applyStyle(previousStyle, false, true);
+            }
+            if (previousTheme !== null) {
+                applyTheme(previousTheme, false, true);
+            }
+            if (previousSeconds !== null) {
+                applySeconds(previousSeconds, false, true);
+            }
+            if (previousSecondsMode !== null) {
+                applySecondsMode(previousSecondsMode, false, true);
+            }
+            if (previousDate !== null) {
+                applyDate(previousDate, false, true);
+            }
+        }
+
         previousStyle = null;
         previousTheme = null;
         previousSeconds = null;
         previousSecondsMode = null;
         previousDate = null;
-    });
+    }
 
-    settingsDialog.addEventListener('click', (e) => {
-        if (e.target === settingsDialog) {
-            if (settingsDialog.close) settingsDialog.close();
+    function saveSettings() {
+        var nextStyle = (styleSelect && styleSelect.value) ? styleSelect.value : getStyleFromUrlOrDefault();
+        var nextTheme = (themeSelect && themeSelect.value) ? themeSelect.value : getThemeFromUrlOrDefault();
+        var nextSeconds = secondsCheckbox ? secondsCheckbox.checked : getSecondsFromUrlOrDefault();
+        var nextSecondsMode = (secondsModeSelect && secondsModeSelect.value) ? secondsModeSelect.value : getSecondsModeFromUrlOrDefault();
+        var nextDate = dateCheckbox ? dateCheckbox.checked : getDateFromUrlOrDefault();
+
+        applyStyle(nextStyle, true, true);
+        applyTheme(nextTheme, true, true);
+        applySeconds(nextSeconds, true, true);
+        applySecondsMode(nextSecondsMode, true, true);
+        applyDate(nextDate, true, true);
+
+        updateUrlParameters({
+            style: nextStyle,
+            theme: nextTheme,
+            seconds: nextSeconds,
+            secondsMode: nextSecondsMode,
+            date: nextDate
+        });
+
+        closeSettings(false);
+        hideSettingsButton();
+    }
+
+    function bootFromState(pushStyle) {
+        applyStyle(getStyleFromUrlOrDefault(), Boolean(pushStyle), !pushStyle);
+        applyTheme(getThemeFromUrlOrDefault(), false, true);
+        applySeconds(getSecondsFromUrlOrDefault(), false, true);
+        applySecondsMode(getSecondsModeFromUrlOrDefault(), false, true);
+        applyDate(getDateFromUrlOrDefault(), false, true);
+    }
+
+    function bindEvents() {
+        window.addEventListener('resize', updateLayout);
+        window.addEventListener('orientationchange', function () {
+            updateLayout();
+            setTimeout(updateLayout, 150);
+        });
+
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) {
+                updateLayout();
+                updateTime();
+            }
+        });
+
+        if (systemLightQuery) {
+            var onSystemThemeChange = function () {
+                if (activeTheme === 'system') {
+                    syncResolvedTheme('system');
+                }
+            };
+            if (systemLightQuery.addEventListener) {
+                systemLightQuery.addEventListener('change', onSystemThemeChange);
+            } else if (systemLightQuery.addListener) {
+                systemLightQuery.addListener(onSystemThemeChange);
+            }
         }
-    });
-}
 
-window.addEventListener('popstate', function (event) {
-    let style = getStyleFromUrlOrDefault();
-    applyStyle(style, true);
-    let theme = getThemeFromUrlOrDefault();
-    applyTheme(theme, false, true);
-    let seconds = getSecondsFromUrlOrDefault();
-    applySeconds(seconds, false, true);
-    let secondsMode = getSecondsModeFromUrlOrDefault();
-    applySecondsMode(secondsMode, false, true);
-    let showDate = getDateFromUrlOrDefault();
-    applyDate(showDate, false, true);
-});
+        document.addEventListener('mousemove', showCursor);
+        document.addEventListener('mousedown', showCursor);
+        document.addEventListener('keydown', function (e) {
+            showCursor();
+            var key = e.key || e.keyCode;
+            if (isSettingsOpen && (key === 'Escape' || key === 'Esc' || key === 27)) {
+                closeSettings(true);
+            }
+        });
+
+        if (mainContainer) {
+            mainContainer.addEventListener('click', showSettingsButton);
+            mainContainer.addEventListener('touchstart', showSettingsButton);
+        }
+
+        if (settingsButton) {
+            settingsButton.addEventListener('click', function (e) {
+                e.stopPropagation();
+                openSettings();
+            });
+        }
+
+        if (settingsForm) {
+            settingsForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                saveSettings();
+            });
+        }
+
+        if (saveButton) {
+            saveButton.addEventListener('click', saveSettings);
+        }
+
+        if (cancelButton) {
+            cancelButton.addEventListener('click', function () {
+                closeSettings(true);
+            });
+        }
+
+        if (settingsOverlay) {
+            settingsOverlay.addEventListener('click', function (e) {
+                if (e.target === settingsOverlay) {
+                    closeSettings(true);
+                }
+            });
+        }
+
+        if (styleSelect) {
+            styleSelect.addEventListener('change', function (e) {
+                applyStyle(e.target.value, false, true);
+            });
+        }
+
+        if (themeSelect) {
+            themeSelect.addEventListener('change', function (e) {
+                applyTheme(e.target.value, false, true);
+            });
+        }
+
+        if (secondsCheckbox) {
+            secondsCheckbox.addEventListener('change', function (e) {
+                var show = e.target.checked;
+                applySeconds(show, false, true);
+                updateSecondsModeVisibility(show);
+            });
+        }
+
+        if (secondsModeSelect) {
+            secondsModeSelect.addEventListener('change', function (e) {
+                applySecondsMode(e.target.value, false, true);
+            });
+        }
+
+        if (dateCheckbox) {
+            dateCheckbox.addEventListener('change', function (e) {
+                applyDate(e.target.checked, false, true);
+            });
+        }
+
+        window.addEventListener('popstate', function () {
+            bootFromState(false);
+        });
+
+        window.addEventListener('hashchange', function () {
+            bootFromState(false);
+        });
+    }
+
+    buildDial();
+    bootFromState(false);
+    updateTime();
+    showCursor();
+    bindEvents();
+})();

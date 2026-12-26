@@ -1,12 +1,7 @@
 .pill .legends {
-    border-radius: 1vmin;
+    border-radius: 0.1em;
     margin-top: 50%;
 }
-
-.pill {
-    --tail-length-second: 16%;
-}
-
 
 .pill .legendsContainer {
     height: 3.5%;
@@ -14,21 +9,22 @@
     opacity: 0.3;
 }
 
-.pill .legendsContainer:last-child {
+.pill .legend-arm:last-child .legendsContainer {
     opacity: 1;
 }
 
 .pill #hour {
     width: 2%;
-    border-radius: 1vmin;
+    border-radius: 0.1em;
 }
 
 .pill #minute {
     height: 45.5%;
-    border-radius: 1vmin;
+    border-radius: 0.1em;
 }
 
 .pill #second {
     width: 0.5%;
     height: 49%;
+    transform: translateX(-50%) translateY(16%) scaleY(1.16);
 }
