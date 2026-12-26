@@ -6,9 +6,14 @@ on:
   pull_request:
     branches: ["develop", "main"]
   workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: "Generate & commit updated screenshot baselines to this branch"
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -67,7 +72,23 @@ jobs:
       - name: Run visual & functional tests (Chromium, WebKit, Firefox)
         env:
           SKIP_BUILD: '1'
-        run: npm run test:visual
+        run: |
+          if [ "${{ inputs.update_snapshots }}" = "true" ]; then
+            npm run test:visual:update
+          else
+            npm run test:visual
+          fi
+
+      - name: Upload updated Playwright baselines
+        if: inputs.update_snapshots == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-snapshots-modern
+          path: |
+            tests/snapshots/chromium/
+            tests/snapshots/webkit/
+            tests/snapshots/firefox/
+          retention-days: 1
 
       - name: Upload Playwright screenshot gallery
         if: always()
@@ -100,6 +121,9 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Install visual diff dependencies
+        run: npm install --no-audit --no-fund
+
       - name: Download built dist/
         uses: actions/download-artifact@v4
         with:
@@ -114,23 +138,77 @@ jobs:
             --shm-size=1g \
             selenoid/chrome:${{ matrix.chrome }}
 
-      - name: Run full visual & functional matrix against dist/
+      - name: Run full visual regression matrix against dist/
         env:
           CHROME_VERSION: ${{ matrix.chrome }}
           WEBDRIVER_URL: http://127.0.0.1:4444
+          UPDATE_SNAPSHOTS: ${{ inputs.update_snapshots == true && '1' || '0' }}
         run: node tests/legacy-matrix.js
 
       - name: Stop browser container
         if: always()
         run: docker rm -f selenoid-chrome || true
 
-      - name: Upload Chrome ${{ matrix.chrome }} screenshot gallery
+      - name: Upload updated Chrome ${{ matrix.chrome }} baselines
+        if: inputs.update_snapshots == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-snapshots-chrome-${{ matrix.chrome }}
+          path: tests/snapshots/chrome-${{ matrix.chrome }}/
+          retention-days: 1
+
+      - name: Upload Chrome ${{ matrix.chrome }} visual report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screenshots-chrome-${{ matrix.chrome }}
           path: test-results/chrome-${{ matrix.chrome }}/
           retention-days: 14
+
+  commit-snapshots:
+    name: Commit Updated Visual Baselines
+    needs: [test-modern, test-legacy-chrome]
+    if: github.event_name == 'workflow_dispatch' && inputs.update_snapshots == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+
+      - name: Download modern Playwright baselines
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-snapshots-modern
+          path: tests/snapshots/
+
+      - name: Download Chrome 48 baselines
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-snapshots-chrome-48.0
+          path: tests/snapshots/chrome-48.0/
+
+      - name: Download Chrome 80 baselines
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-snapshots-chrome-80.0
+          path: tests/snapshots/chrome-80.0/
+
+      - name: Download Chrome 124 baselines
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-snapshots-chrome-124.0
+          path: tests/snapshots/chrome-124.0/
+
+      - name: Commit & push updated baselines
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests/snapshots/
+          if git diff --cached --quiet; then
+            echo "No snapshot changes to commit."
+          else
+            git commit -m "chore: update visual regression baselines [skip ci]"
+            git push
+          fi
 
   deploy:
     name: Deploy dist/ to GitHub Pages

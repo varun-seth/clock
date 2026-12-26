@@ -1,9 +1,14 @@
 'use strict';
 
 /**
- * Legacy multi-generation Chrome verification runner (Chrome 48 / 80 / 124).
- * Speaks BOTH legacy JSON Wire Protocol (ChromeDriver 2.21 / Chrome 48)
- * and W3C WebDriver (Chrome 80 / 124) with zero external npm dependencies.
+ * Legacy multi-generation Chrome visual & functional verification runner
+ * (Chrome 48 / 80 / 124).
+ *
+ * - Speaks BOTH JSON Wire Protocol (ChromeDriver 2.21 / Chrome 48) and W3C WebDriver (80 / 124).
+ * - Freezes wall-clock Date to 2024-01-15 10:10:35 for deterministic pixel-level comparisons,
+ *   plus runs a dedicated live-clock check to prove the hands actually tick.
+ * - Compares every screenshot pixel-by-pixel against tests/snapshots/chrome-<version>/ using
+ *   pixelmatch + pngjs, and generates a side-by-side Expected / Actual / Diff gallery.html.
  */
 
 const fs = require('fs');
@@ -13,11 +18,28 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const WEBDRIVER_BASE = (process.env.WEBDRIVER_URL || 'http://127.0.0.1:4444').replace(/\/$/, '');
-let resolvedWebDriverUrl = WEBDRIVER_BASE;
 const CHROME_LABEL = process.env.CHROME_VERSION || 'legacy';
+const UPDATE_SNAPSHOTS = process.env.UPDATE_SNAPSHOTS === '1' || process.env.UPDATE_SNAPSHOTS === 'true';
+const MAX_DIFF_PIXEL_RATIO = Number(process.env.MAX_DIFF_PIXEL_RATIO || 0.02);
 const APP_PORT = Number(process.env.APP_PORT || 4174);
 const APP_HOST = process.env.APP_HOST || '127.0.0.1';
 const OUT_DIR = path.join(ROOT, 'test-results', 'chrome-' + CHROME_LABEL);
+const SNAPSHOT_DIR = path.join(ROOT, 'tests', 'snapshots', 'chrome-' + CHROME_LABEL);
+
+let resolvedWebDriverUrl = WEBDRIVER_BASE;
+
+function tryRequire(name) {
+    try {
+        return require(name);
+    } catch (e) {
+        return null;
+    }
+}
+
+const pixelmatchMod = tryRequire('pixelmatch');
+const pixelmatch = pixelmatchMod ? (pixelmatchMod.default || pixelmatchMod) : null;
+const pngjsMod = tryRequire('pngjs');
+const PNG = pngjsMod ? pngjsMod.PNG : null;
 
 const MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -28,10 +50,38 @@ const MIME_TYPES = {
     '.webmanifest': 'application/manifest+json'
 };
 
+// Pure ES5 harness shim injected ONLY by the local test server (never in deployed dist/)
+// Captures uncaught boot/runtime errors and optionally freezes Date to 2024-01-15 10:10:35.
+const ERROR_TRAP_SCRIPT =
+    '<script>(function(){window.__clockErrors=[];window.onerror=function(m){window.__clockErrors.push(String(m));};})();</script>';
+
+const FREEZE_DATE_SCRIPT =
+    '<script>(function(){' +
+    'window.__clockErrors=[];window.onerror=function(m){window.__clockErrors.push(String(m));};' +
+    'var OriginalDate=window.Date;' +
+    'var fixedMs=new OriginalDate(2024,0,15,10,10,35,0).getTime();' +
+    'function FixedDate(a,b,c,d,e,f,g){' +
+    'if(!(this instanceof FixedDate)){return new OriginalDate(fixedMs).toString();}' +
+    'if(arguments.length===0){return new OriginalDate(fixedMs);}' +
+    'if(arguments.length===1){return new OriginalDate(a);}' +
+    'return new OriginalDate(a,b,c!==undefined?c:1,d||0,e||0,f||0,g||0);' +
+    '}' +
+    'FixedDate.prototype=OriginalDate.prototype;' +
+    'FixedDate.now=function(){return fixedMs;};' +
+    'FixedDate.UTC=OriginalDate.UTC;' +
+    'FixedDate.parse=OriginalDate.parse;' +
+    'window.Date=FixedDate;' +
+    '})();</script>';
+
 function startStaticServer() {
     return new Promise((resolve, reject) => {
         const server = http.createServer((req, res) => {
-            const urlPath = (req.url || '/').split('?')[0];
+            const rawUrl = req.url || '/';
+            const qIndex = rawUrl.indexOf('?');
+            const urlPath = qIndex === -1 ? rawUrl : rawUrl.slice(0, qIndex);
+            const queryStr = qIndex === -1 ? '' : rawUrl.slice(qIndex + 1);
+            const isLiveMode = queryStr.indexOf('__live=1') !== -1;
+
             const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
             const filePath = path.join(DIST, rel);
             if (!filePath.startsWith(DIST) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
@@ -39,7 +89,17 @@ function startStaticServer() {
                 res.end('Not found');
                 return;
             }
+
             const ext = path.extname(filePath).toLowerCase();
+            if (rel === 'index.html') {
+                const html = fs.readFileSync(filePath, 'utf8');
+                const shim = isLiveMode ? ERROR_TRAP_SCRIPT : FREEZE_DATE_SCRIPT;
+                const injected = html.replace(/<head>/i, '<head>' + shim);
+                res.writeHead(200, { 'Content-Type': MIME_TYPES['.html'] });
+                res.end(injected);
+                return;
+            }
+
             res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
             fs.createReadStream(filePath).pipe(res);
         });
@@ -172,12 +232,12 @@ class Driver {
         return res.body ? res.body.value : null;
     }
 
-    async saveScreenshot(filePath) {
+    async capturePngBuffer() {
         const res = await httpJson('GET', this.base + '/screenshot');
         if (res.status >= 400 || !res.body || !res.body.value) {
             throw new Error('Screenshot failed: ' + res.raw);
         }
-        fs.writeFileSync(filePath, Buffer.from(res.body.value, 'base64'));
+        return Buffer.from(res.body.value, 'base64');
     }
 
     async quit() {
@@ -191,8 +251,75 @@ function assert(cond, message) {
     }
 }
 
+function compareOrSaveSnapshot(name, actualBuf) {
+    const fileName = name + '.png';
+    const actualOutPath = path.join(OUT_DIR, fileName);
+    const baselinePath = path.join(SNAPSHOT_DIR, fileName);
+
+    fs.writeFileSync(actualOutPath, actualBuf);
+
+    if (UPDATE_SNAPSHOTS) {
+        fs.mkdirSync(SNAPSHOT_DIR, { recursive: true });
+        fs.writeFileSync(baselinePath, actualBuf);
+        return { status: 'updated', file: fileName, diffRatio: 0 };
+    }
+
+    if (!fs.existsSync(baselinePath)) {
+        return { status: 'no-baseline', file: fileName, diffRatio: 0 };
+    }
+
+    if (!pixelmatch || !PNG) {
+        throw new Error('pixelmatch and pngjs are required for visual diffing. Run npm install.');
+    }
+
+    const expectedBuf = fs.readFileSync(baselinePath);
+    const expectedPng = PNG.sync.read(expectedBuf);
+    const actualPng = PNG.sync.read(actualBuf);
+
+    if (expectedPng.width !== actualPng.width || expectedPng.height !== actualPng.height) {
+        const expectedCopy = name + '.expected.png';
+        fs.writeFileSync(path.join(OUT_DIR, expectedCopy), expectedBuf);
+        return {
+            status: 'failed',
+            file: fileName,
+            expectedFile: expectedCopy,
+            diffFile: null,
+            reason: 'Dimensions changed: expected ' + expectedPng.width + 'x' + expectedPng.height +
+                ', got ' + actualPng.width + 'x' + actualPng.height
+        };
+    }
+
+    const diffPng = new PNG({ width: expectedPng.width, height: expectedPng.height });
+    const diffPixels = pixelmatch(
+        expectedPng.data,
+        actualPng.data,
+        diffPng.data,
+        expectedPng.width,
+        expectedPng.height,
+        { threshold: 0.12 }
+    );
+    const diffRatio = diffPixels / (expectedPng.width * expectedPng.height);
+
+    if (diffRatio > MAX_DIFF_PIXEL_RATIO) {
+        const expectedCopy = name + '.expected.png';
+        const diffFile = name + '.diff.png';
+        fs.writeFileSync(path.join(OUT_DIR, expectedCopy), expectedBuf);
+        fs.writeFileSync(path.join(OUT_DIR, diffFile), PNG.sync.write(diffPng));
+        return {
+            status: 'failed',
+            file: fileName,
+            expectedFile: expectedCopy,
+            diffFile: diffFile,
+            diffRatio,
+            reason: 'Pixel diff ' + (diffRatio * 100).toFixed(2) + '% exceeded limit ' + (MAX_DIFF_PIXEL_RATIO * 100).toFixed(2) + '%'
+        };
+    }
+
+    return { status: 'matched', file: fileName, diffRatio };
+}
+
 const SCENARIOS = [
-    { name: 'pill-dark-ipad', hash: '#style=pill&theme=dark&date=true&seconds=true&secondsMode=analog', win: [1120, 820], expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
+    { name: 'pill-dark-ipad', hash: '#style=pill&theme=dark&date=true&seconds=true&secondsMode=digital', win: [1120, 820], expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
     { name: 'oval-dark-ipad', hash: '#style=oval&theme=dark&date=true&seconds=true&secondsMode=digital', win: [1120, 820], expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
     { name: 'roman-dark-ipad', hash: '#style=roman&theme=dark&date=true&seconds=true&secondsMode=digital', win: [1120, 820], expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
     { name: 'ank-dark-ipad', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', win: [1120, 820], expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
@@ -205,17 +332,35 @@ const SCENARIOS = [
 ];
 
 function writeGalleryHtml(outDir, chromeLabel, items) {
-    const cards = items.map((item) => (
-        '<figure style="margin:0;background:#1a1a1a;padding:12px;border-radius:8px;border:1px solid #333;">' +
-        '<figcaption style="font-size:13px;margin-bottom:8px;color:#eee;">' + item.title + '</figcaption>' +
-        '<a href="' + item.file + '"><img src="' + item.file + '" style="max-width:100%;height:auto;border:1px solid #444;display:block;"></a>' +
-        '</figure>'
-    )).join('\n');
+    const cards = items.map((item) => {
+        const badgeColor = item.status === 'failed' ? '#c62828'
+            : item.status === 'matched' ? '#2e7d32'
+            : item.status === 'updated' ? '#1565c0' : '#6d4c41';
+        const badgeText = item.status === 'failed' ? ('DIFF FAIL: ' + item.reason)
+            : item.status === 'matched' ? ('MATCH (' + (item.diffRatio * 100).toFixed(2) + '% diff)')
+            : item.status === 'updated' ? 'BASELINE UPDATED' : 'NO BASELINE YET';
 
-    const html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Chrome ' + chromeLabel + ' Gallery</title></head>' +
+        let bodyHtml = '<a href="' + item.file + '"><img src="' + item.file + '" style="max-width:100%;height:auto;border:1px solid #444;display:block;"></a>';
+        if (item.status === 'failed' && item.expectedFile) {
+            bodyHtml =
+                '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">' +
+                '<div><div style="font-size:11px;color:#aaa;margin-bottom:4px;">Expected</div><a href="' + item.expectedFile + '"><img src="' + item.expectedFile + '" style="max-width:100%;border:1px solid #444;"></a></div>' +
+                '<div><div style="font-size:11px;color:#aaa;margin-bottom:4px;">Actual</div><a href="' + item.file + '"><img src="' + item.file + '" style="max-width:100%;border:1px solid #444;"></a></div>' +
+                (item.diffFile ? '<div><div style="font-size:11px;color:#f77;margin-bottom:4px;">Diff</div><a href="' + item.diffFile + '"><img src="' + item.diffFile + '" style="max-width:100%;border:1px solid #c62828;"></a></div>' : '') +
+                '</div>';
+        }
+
+        return '<figure style="margin:0;background:#1a1a1a;padding:12px;border-radius:8px;border:1px solid ' + (item.status === 'failed' ? '#c62828' : '#333') + ';">' +
+            '<figcaption style="font-size:13px;margin-bottom:8px;color:#eee;display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '<span>' + item.title + '</span>' +
+            '<span style="font-size:11px;padding:2px 6px;border-radius:4px;background:' + badgeColor + ';">' + badgeText + '</span>' +
+            '</figcaption>' + bodyHtml + '</figure>';
+    }).join('\n');
+
+    const html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Chrome ' + chromeLabel + ' Visual Report</title></head>' +
         '<body style="margin:0;padding:24px;background:#111;color:#fff;font-family:sans-serif;">' +
-        '<h1 style="margin-top:0;">Clock Visual Matrix — Chrome ' + chromeLabel + '</h1>' +
-        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px;">' + cards + '</div>' +
+        '<h1 style="margin-top:0;">Clock Visual Regression Report — Chrome ' + chromeLabel + '</h1>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px;">' + cards + '</div>' +
         '</body></html>';
     fs.writeFileSync(path.join(outDir, 'gallery.html'), html, 'utf8');
 }
@@ -229,6 +374,7 @@ async function run() {
     const server = await startStaticServer();
     const baseUrl = 'http://' + APP_HOST + ':' + APP_PORT + '/index.html';
     const galleryItems = [];
+    const visualFailures = [];
 
     let driver = null;
     try {
@@ -238,10 +384,9 @@ async function run() {
         console.log('[chrome-' + CHROME_LABEL + '] Session created (' + (session.isW3C ? 'W3C' : 'JWP') + ' at ' + resolvedWebDriverUrl + '): ' + session.sessionId);
         driver = new Driver(session.sessionId, session.isW3C);
 
-        // 1. Run every watch face / theme / calendar / viewport scenario
+        // 1. Run every deterministic (10:10:35) watch face / theme / calendar / viewport scenario
         for (const sc of SCENARIOS) {
             await driver.setWindowSize(sc.win[0], sc.win[1]);
-            // Navigate via about:blank first so hash changes always run fresh boot logic
             await driver.navigate('about:blank');
             await driver.navigate(baseUrl + sc.hash);
             await sleep(350);
@@ -263,7 +408,7 @@ async function run() {
                 'var dd = document.getElementById("dateDisplay");' +
                 'var dc = document.getElementById("dateContainer");' +
                 'return {' +
-                '  ua: navigator.userAgent,' +
+                '  errors: window.__clockErrors || [],' +
                 '  vw: window.innerWidth, vh: window.innerHeight,' +
                 '  legends: document.querySelectorAll(".legend-arm").length,' +
                 '  bg: cs(document.body).backgroundColor,' +
@@ -279,6 +424,7 @@ async function run() {
                 '};'
             );
 
+            assert(info.errors.length === 0, sc.name + ': uncaught JS errors -> ' + info.errors.join('; '));
             assert(info.legends === 12, sc.name + ': expected 12 dial legends, got ' + info.legends);
             assert(Math.abs(info.clkW - info.clkH) <= 2, sc.name + ': clock not square (' + info.clkW + 'x' + info.clkH + ')');
             assert(info.dx <= 2 && info.dy <= 2, sc.name + ': center pivot drifted (dx=' + info.dx + ', dy=' + info.dy + ')');
@@ -299,26 +445,24 @@ async function run() {
                 assert(info.hideDate === true && info.dateDisp === 'none', sc.name + ': expected date hidden');
             } else if (sc.expectDate === 'inside') {
                 assert(!info.hideDate && info.dateInside && info.dateParent === 'clockContainer', sc.name + ': expected date-inside mode (vw=' + info.vw + ', vh=' + info.vh + ')');
+                assert(info.dateNum === '15', sc.name + ': expected frozen date 15, got ' + info.dateNum);
             } else {
                 assert(!info.hideDate && !info.dateInside && info.dateParent === 'dateContainer', sc.name + ': expected external date display');
-                assert(info.dateNum && info.dateNum.length > 0, sc.name + ': date number empty');
+                assert(info.dateNum === '15', sc.name + ': expected frozen date 15, got ' + info.dateNum);
             }
 
-            // Verify hands actually tick over 1.5s on the first scenario
-            if (sc.name === 'pill-dark-ipad') {
-                const t1 = await driver.execute('var s = document.getElementById("second-wrapper").style; return s.transform || s.webkitTransform;');
-                await sleep(1500);
-                const t2 = await driver.execute('var s = document.getElementById("second-wrapper").style; return s.transform || s.webkitTransform;');
-                assert(t1 !== t2, 'Second hand did not tick! Before=' + t1 + ' After=' + t2);
+            const pngBuf = await driver.capturePngBuffer();
+            const cmp = compareOrSaveSnapshot(sc.name, pngBuf);
+            galleryItems.push(Object.assign({ title: sc.name + ' (' + info.vw + 'x' + info.vh + ')' }, cmp));
+            if (cmp.status === 'failed') {
+                visualFailures.push(sc.name + ': ' + cmp.reason);
+                console.error('  [DIFF FAIL] ' + sc.name + ' -> ' + cmp.reason);
+            } else {
+                console.log('  [PASS:' + cmp.status + '] ' + sc.name + ' (' + info.vw + 'x' + info.vh + ')');
             }
-
-            const fileName = sc.name + '.png';
-            await driver.saveScreenshot(path.join(OUT_DIR, fileName));
-            galleryItems.push({ title: sc.name + ' (' + info.vw + 'x' + info.vh + ')', file: fileName });
-            console.log('  [PASS] ' + sc.name + ' (' + info.vw + 'x' + info.vh + ')');
         }
 
-        // 2. Test Settings modal interaction + Cancel revert + Save to #hash
+        // 2. Test Settings modal screenshot + live preview + Cancel revert + Save to #hash
         await driver.setWindowSize(1120, 820);
         await driver.navigate('about:blank');
         await driver.navigate(baseUrl + '#style=pill&theme=dark&date=true&seconds=true&secondsMode=digital');
@@ -331,10 +475,15 @@ async function run() {
         await sleep(200);
         const modalOpen = await driver.execute('return !document.getElementById("settingsOverlay").classList.contains("hidden");');
         assert(modalOpen === true, 'Settings modal failed to open');
-        await driver.saveScreenshot(path.join(OUT_DIR, 'settings-modal-dark.png'));
-        galleryItems.push({ title: 'settings-modal-dark', file: 'settings-modal-dark.png' });
 
-        // Live preview + Cancel revert
+        const modalPng = await driver.capturePngBuffer();
+        const modalCmp = compareOrSaveSnapshot('settings-modal-dark', modalPng);
+        galleryItems.push(Object.assign({ title: 'settings-modal-dark' }, modalCmp));
+        if (modalCmp.status === 'failed') {
+            visualFailures.push('settings-modal-dark: ' + modalCmp.reason);
+            console.error('  [DIFF FAIL] settings-modal-dark -> ' + modalCmp.reason);
+        }
+
         const afterPreview = await driver.execute(
             'var ts = document.getElementById("themeSelect");' +
             'ts.value = "light";' +
@@ -349,7 +498,6 @@ async function run() {
         );
         assert(afterCancel === true, 'Settings Cancel did not revert theme');
 
-        // Reopen, save, and verify hash persistence
         const afterSave = await driver.execute(
             'document.getElementById("mainContainer").click();' +
             'document.getElementById("settingsButton").click();' +
@@ -361,10 +509,25 @@ async function run() {
         assert(afterSave.isAnk && afterSave.isLight, 'Settings Save did not apply ank + light');
         assert(afterSave.search === '' && afterSave.hash.indexOf('style=ank') !== -1 && afterSave.hash.indexOf('theme=light') !== -1,
             'Expected privacy #hash URL after Save, got search=' + afterSave.search + ' hash=' + afterSave.hash);
-        console.log('  [PASS] settings-modal (open, live preview, cancel revert, save to #hash)');
+        console.log('  [PASS:' + modalCmp.status + '] settings-modal (open, live preview, cancel revert, save to #hash)');
+
+        // 3. Dedicated live wall-clock ticking check (unfrozen Date)
+        await driver.navigate('about:blank');
+        await driver.navigate(baseUrl + '?__live=1#style=pill&theme=dark&date=true&seconds=true&secondsMode=analog');
+        await sleep(300);
+        const t1 = await driver.execute('var s = document.getElementById("second-wrapper").style; return s.transform || s.webkitTransform;');
+        await sleep(1500);
+        const t2 = await driver.execute('var s = document.getElementById("second-wrapper").style; return s.transform || s.webkitTransform;');
+        assert(t1 && t2 && t1 !== t2, 'Live second hand did not tick! Before=' + t1 + ' After=' + t2);
+        console.log('  [PASS] live-ticking (' + t1 + ' -> ' + t2 + ')');
 
         writeGalleryHtml(OUT_DIR, CHROME_LABEL, galleryItems);
-        console.log('[chrome-' + CHROME_LABEL + '] ALL CHECKS PASSED (' + galleryItems.length + ' screenshots saved to ' + OUT_DIR + ')');
+
+        if (visualFailures.length > 0) {
+            throw new Error('Visual regression(s) detected on Chrome ' + CHROME_LABEL + ':\n - ' + visualFailures.join('\n - '));
+        }
+
+        console.log('[chrome-' + CHROME_LABEL + '] ALL CHECKS PASSED (' + galleryItems.length + ' screenshots in ' + OUT_DIR + ')');
     } finally {
         if (driver) await driver.quit();
         server.close();

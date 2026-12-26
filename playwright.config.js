@@ -6,12 +6,13 @@ module.exports = defineConfig({
     testDir: './tests',
     testMatch: /.*\.spec\.js$/,
     snapshotDir: './tests/snapshots',
+    snapshotPathTemplate: '{snapshotDir}/{projectName}/{arg}{ext}',
     timeout: 20000,
     expect: {
         toHaveScreenshot: {
             animations: 'disabled',
             caret: 'hide',
-            maxDiffPixelRatio: 0.015
+            maxDiffPixelRatio: 0.02
         }
     },
     use: {

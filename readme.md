@@ -43,7 +43,10 @@ npm run test:visual:docker     # Run Playwright inside Docker (matches GitHub Ac
 
 Pushing to `develop` or `main` automatically runs [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml):
 
-1. **Build & iOS 9 Gate:** Bundles & minifies into `dist/` and enforces ES5 / iOS 9 CSS compatibility on both source and built output.
-2. **Modern Browser Tests:** Runs Playwright across Chromium, WebKit (Safari engine), and Firefox against `dist/`.
-3. **Multi-Generation Chrome Matrix:** Runs full visual & functional checks in Docker against **Chrome 48 (2016 / iOS 9 era)**, **Chrome 80 (2020)**, and **Chrome 124 (2024)**, uploading browsable screenshot galleries as workflow artifacts.
+1. **Build & iOS 9 Gate:** Compiles theme CSS variables and `-webkit-` prefixes (`PostCSS` + `Autoprefixer`), minifies into a single-request `dist/index.html`, and enforces ES5 / iOS 9 CSS compatibility.
+2. **Modern Browser Screenshot Tests:** Runs Playwright across Chromium, WebKit (Safari engine), and Firefox against `dist/`.
+3. **Multi-Generation Chrome Screenshot Tests:** Runs pixel-by-pixel visual regression tests (`pixelmatch`) + functional checks in Docker against **Chrome 48 (2016 / iOS 9 era)**, **Chrome 80 (2020)**, and **Chrome 124 (2024)**, uploading browsable Expected / Actual / Diff galleries.
 4. **Deploy:** Publishes only the lightweight `dist/` folder to GitHub Pages.
+
+### Updating Screenshot Baselines in the Cloud (Zero Local Docker)
+Go to **GitHub → Actions → Build, Test & Deploy Clock → Run workflow**, pick `develop`, check **`update_snapshots`**, and run. GitHub generates and commits the exact Linux baselines for all 6 browsers (`chromium`, `webkit`, `firefox`, `chrome-48.0`, `chrome-80.0`, `chrome-124.0`) directly to your branch.
