@@ -521,6 +521,9 @@
             return;
         }
         settingsButton.classList.remove('visible');
+        if (document.activeElement === settingsButton && settingsButton.blur) {
+            settingsButton.blur();
+        }
         if (hideSettingsTimer) {
             clearTimeout(hideSettingsTimer);
             hideSettingsTimer = null;
@@ -707,6 +710,7 @@
         }
 
         if (settingsButton) {
+            settingsButton.addEventListener('focus', showSettingsButton);
             settingsButton.addEventListener('click', function (e) {
                 e.stopPropagation();
                 openSettings();
