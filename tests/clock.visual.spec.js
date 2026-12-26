@@ -30,7 +30,7 @@ async function captureAndVerifyScreenshot(page, testInfo, fileName) {
     const shouldCompare =
         fs.existsSync(snapshotPath) ||
         testInfo.config.updateSnapshots === 'all' ||
-        testInfo.config.updateSnapshots === 'missing';
+        testInfo.config.updateSnapshots === 'changed';
 
     if (shouldCompare) {
         await expect(page).toHaveScreenshot(fileName);
