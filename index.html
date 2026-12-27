@@ -43,7 +43,10 @@
         </div>
         <div id="dateContainer">
             <div id="dateDisplay">
-                <div id="dateDayMonth"></div>
+                <div id="dateLabels">
+                    <div id="dateDay" class="date-day"></div>
+                    <div id="dateMonth" class="date-month"></div>
+                </div>
                 <div id="dateNumber"></div>
             </div>
         </div>
@@ -93,6 +96,13 @@
                     <label class="checkbox-label" for="dateCheckbox">
                         <input type="checkbox" id="dateCheckbox">
                         <span>Show Date</span>
+                    </label>
+                </div>
+
+                <div id="dateFormatContainer" class="form-group">
+                    <label class="checkbox-label" for="dateFullCheckbox">
+                        <input type="checkbox" id="dateFullCheckbox">
+                        <span>Full Day &amp; Month Names</span>
                     </label>
                 </div>
 

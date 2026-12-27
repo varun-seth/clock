@@ -125,20 +125,70 @@ body {
     width: 100%;
     height: 100%;
     font-weight: 300;
+    box-sizing: border-box;
 }
 
-#dateDayMonth {
-    font-size: 12vmin;
-    line-height: 1;
-    opacity: 0.9;
+#dateLabels {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+#dateDay,
+#dateMonth {
+    line-height: 1.08;
     white-space: nowrap;
+    font-weight: 300;
+}
+
+.date-day {
+    color: var(--second-color);
+}
+
+.date-month {
+    color: #8c8c8c;
 }
 
 #dateNumber {
-    font-size: 50vmin;
-    line-height: 1;
+    line-height: 0.92;
     font-weight: 200;
-    margin-top: 2vmin;
+}
+
+/* Wide squarish block with short labels (16:9 TV / modern phone): "Mon Jan" on one tight line above giant date */
+#theme-container:not(.hide-date).date-block-inline-labels #dateLabels {
+    flex-direction: row;
+    align-items: baseline;
+}
+
+#theme-container:not(.hide-date).date-block-inline-labels #dateMonth {
+    margin-left: 0.3em;
+}
+
+/* Portrait bottom strip (3:4 iPad / 2:3 iPhone 4S): Giant date on left, Day + Month stacked tightly next to it */
+#theme-container:not(.hide-date).date-strip-horizontal #dateDisplay {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: center;
+}
+
+#theme-container:not(.hide-date).date-strip-horizontal #dateLabels {
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+}
+
+/* Landscape narrow sidebar (4:3 iPad / 3:2 iPhone 4S): Day + Month stacked tightly right above Giant date */
+#theme-container:not(.hide-date).date-strip-vertical #dateDisplay {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+#theme-container:not(.hide-date).date-strip-vertical #dateLabels {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
 }
 
 #theme-container:not(.hide-date).date-inside #dateContainer {
@@ -161,11 +211,14 @@ body {
     padding: 0.05em 0.1em;
 }
 
-#theme-container:not(.hide-date).date-inside #dateDayMonth {
+#theme-container:not(.hide-date).date-inside #dateLabels {
+    flex-direction: row;
+    margin-left: 0;
+}
+
+#theme-container:not(.hide-date).date-inside #dateDay {
     font-size: 0.4em;
     line-height: 1.1;
-    display: flex;
-    flex-direction: column;
 }
 
 #theme-container:not(.hide-date).date-inside #dateNumber {
@@ -173,6 +226,11 @@ body {
     margin-top: 0;
     margin-left: 0.25em;
     align-self: center;
+    line-height: 1.1;
+}
+
+#theme-container:not(.hide-date).date-inside #dateMonth {
+    display: none;
 }
 
 .hand-wrapper {
@@ -324,11 +382,13 @@ body.hide-cursor #settingsButton {
     cursor: none;
 }
 
-#secondsModeContainer {
+#secondsModeContainer,
+#dateFormatContainer {
     display: none;
 }
 
-#secondsModeContainer.visible {
+#secondsModeContainer.visible,
+#dateFormatContainer.visible {
     display: block;
 }
 

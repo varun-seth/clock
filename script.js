@@ -10,8 +10,10 @@
     ];
     var THEMES = ['system', 'light', 'dark'];
     var SECONDS_MODES = ['digital', 'analog', 'smooth'];
-    var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
     var container = document.getElementById('theme-container');
     var mainContainer = document.getElementById('mainContainer');
@@ -22,7 +24,9 @@
     var secondWrapper = document.getElementById('second-wrapper');
     var dateContainer = document.getElementById('dateContainer');
     var dateDisplay = document.getElementById('dateDisplay');
-    var dateDayMonth = document.getElementById('dateDayMonth');
+    var dateLabels = document.getElementById('dateLabels');
+    var dateDay = document.getElementById('dateDay');
+    var dateMonth = document.getElementById('dateMonth');
     var dateNumber = document.getElementById('dateNumber');
 
     var settingsButton = document.getElementById('settingsButton');
@@ -34,6 +38,8 @@
     var secondsModeContainer = document.getElementById('secondsModeContainer');
     var secondsModeSelect = document.getElementById('secondsModeSelect');
     var dateCheckbox = document.getElementById('dateCheckbox');
+    var dateFormatContainer = document.getElementById('dateFormatContainer');
+    var dateFullCheckbox = document.getElementById('dateFullCheckbox');
     var saveButton = document.getElementById('saveButton');
     var cancelButton = document.getElementById('cancelButton');
 
@@ -45,6 +51,7 @@
 
     var activeTheme = 'dark';
     var activeSecondsMode = 'analog';
+    var activeDateFull = false;
     var lastRenderedDateKey = '';
 
     var previousStyle = null;
@@ -52,6 +59,7 @@
     var previousSeconds = null;
     var previousSecondsMode = null;
     var previousDate = null;
+    var previousDateFull = null;
     var isSettingsOpen = false;
 
     var systemLightQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
@@ -259,6 +267,17 @@
         return showDate === 'true';
     }
 
+    function getDateFullFromUrlOrDefault() {
+        var dateFull = getQueryParam('dateFull');
+        if (dateFull === null) {
+            dateFull = safeGetStorage('dateFull');
+            if (dateFull === null) {
+                dateFull = 'false';
+            }
+        }
+        return dateFull === 'true';
+    }
+
     function syncResolvedTheme(themeName) {
         var isLight = themeName === 'light' || (themeName === 'system' && systemLightQuery && systemLightQuery.matches);
         if (isLight) {
@@ -347,28 +366,64 @@
         updateLayout();
     }
 
+    function applyDateFull(useFull, persist, preventPush) {
+        activeDateFull = Boolean(useFull);
+        if (persist) {
+            safeSetStorage('dateFull', activeDateFull);
+        }
+        if (!preventPush) {
+            updateUrlParameter('dateFull', activeDateFull);
+        }
+        updateLayout();
+    }
+
     function updateDate(force) {
         var date = new Date();
-        var dayOfWeek = DAYS[date.getDay()];
-        var month = MONTHS[date.getMonth()];
+        var dayIndex = date.getDay();
+        var monthIndex = date.getMonth();
         var num = date.getDate();
-        var isDateInside = container && container.classList.contains('date-inside');
-        var dateKey = dayOfWeek + '|' + month + '|' + num + '|' + (isDateInside ? 'in' : 'out');
+        var isInside = Boolean(container && container.classList.contains('date-inside'));
+        var useFull = !isInside && activeDateFull;
+        var dateKey = dayIndex + '|' + monthIndex + '|' + num + '|' + (isInside ? 'in' : (useFull ? 'full' : 'short'));
 
         if (!force && dateKey === lastRenderedDateKey) {
             return;
         }
         lastRenderedDateKey = dateKey;
 
-        if (dateDayMonth) {
-            if (isDateInside) {
-                dateDayMonth.innerHTML = '<span style="color: red;">' + dayOfWeek + '</span>';
-            } else {
-                dateDayMonth.innerHTML = '<span style="color: red;">' + dayOfWeek + '</span> <span style="color: gray;">' + month + '</span>';
-            }
+        if (dateDay) {
+            dateDay.textContent = useFull ? DAYS_FULL[dayIndex] : DAYS_SHORT[dayIndex];
         }
         if (dateNumber) {
             dateNumber.textContent = String(num);
+        }
+        if (dateMonth) {
+            dateMonth.textContent = isInside ? '' : (useFull ? MONTHS_FULL[monthIndex] : MONTHS_SHORT[monthIndex]);
+        }
+    }
+
+    function clearDateInlineStyles() {
+        if (dateContainer) {
+            dateContainer.style.width = '';
+            dateContainer.style.height = '';
+            dateContainer.style.marginTop = '';
+        }
+        if (dateDisplay) {
+            dateDisplay.style.padding = '';
+        }
+        if (dateLabels) {
+            dateLabels.style.marginLeft = '';
+            dateLabels.style.marginBottom = '';
+        }
+        if (dateDay) {
+            dateDay.style.fontSize = '';
+        }
+        if (dateMonth) {
+            dateMonth.style.fontSize = '';
+        }
+        if (dateNumber) {
+            dateNumber.style.fontSize = '';
+            dateNumber.style.margin = '';
         }
     }
 
@@ -398,7 +453,8 @@
         clockContainer.style.fontSize = (minDimension / 10) + 'px';
 
         if (container.classList.contains('hide-date')) {
-            container.classList.remove('date-inside');
+            removeClasses(container, ['date-inside', 'date-strip-horizontal', 'date-strip-vertical', 'date-block-inline-labels']);
+            clearDateInlineStyles();
             if (dateDisplay && dateContainer && dateDisplay.parentNode !== dateContainer) {
                 dateContainer.appendChild(dateDisplay);
             }
@@ -409,16 +465,11 @@
         var minDateSize = minDimension * 0.20;
 
         if (availableSpace < minDateSize) {
+            removeClasses(container, ['date-strip-horizontal', 'date-strip-vertical', 'date-block-inline-labels']);
             container.classList.add('date-inside');
+            clearDateInlineStyles();
             if (dateDisplay && dateDisplay.parentNode !== clockContainer) {
                 clockContainer.appendChild(dateDisplay);
-            }
-            if (dateDayMonth) {
-                dateDayMonth.style.fontSize = '';
-            }
-            if (dateNumber) {
-                dateNumber.style.fontSize = '';
-                dateNumber.style.marginTop = '';
             }
         } else {
             container.classList.remove('date-inside');
@@ -426,34 +477,118 @@
                 dateContainer.appendChild(dateDisplay);
             }
 
-            var dateW;
-            var dateH;
-            if (isLandscape) {
-                dateW = Math.min(60 * vmin, Math.max(15 * vmin, vw - minDimension - 5 * vmin));
-                dateH = Math.min(80 * vmin, vh);
+            var stripRatio = minDimension / availableSpace;
+            var isHorizontalStrip = !isLandscape && stripRatio >= 1.75;
+            var isVerticalStrip = isLandscape && stripRatio >= 1.75;
+            // Short 3-letter names (Mon / Jan) are much narrower than full names (Wednesday / September),
+            // so their font scales up cleanly to look bolder and taller beside the hero date number.
+            var labelWidthDivisor = activeDateFull ? 5.4 : 2.4;
+
+            if (isHorizontalStrip) {
+                // Portrait strip (3:4 iPad / 2:3 iPhone 4S): Giant date on left, Day + Month stacked tightly beside it
+                removeClasses(container, ['date-strip-vertical', 'date-block-inline-labels']);
+                container.classList.add('date-strip-horizontal');
+                clearDateInlineStyles();
+
+                var stripW = Math.min(92 * vmin, vw - 4 * vmin);
+                var stripH = Math.max(16 * vmin, availableSpace - 2 * vmin);
                 if (dateContainer) {
-                    dateContainer.style.marginTop = '0px';
+                    dateContainer.style.width = stripW + 'px';
+                    dateContainer.style.height = stripH + 'px';
+                }
+
+                var heroNumFont = Math.min(stripH * 0.72, stripW * 0.30);
+                var gapPx = Math.round(heroNumFont * 0.16);
+                var availTextW = Math.max(40, stripW - heroNumFont * 1.28 - gapPx);
+                var maxLabelRatio = activeDateFull ? 0.34 : 0.44;
+                var sideLabelFont = Math.min(heroNumFont * maxLabelRatio, availTextW / labelWidthDivisor);
+
+                if (dateLabels) {
+                    dateLabels.style.marginLeft = gapPx + 'px';
+                }
+                if (dateDay) {
+                    dateDay.style.fontSize = sideLabelFont + 'px';
+                }
+                if (dateMonth) {
+                    dateMonth.style.fontSize = sideLabelFont + 'px';
+                }
+                if (dateNumber) {
+                    dateNumber.style.fontSize = heroNumFont + 'px';
+                }
+            } else if (isVerticalStrip) {
+                // Landscape narrow sidebar (4:3 iPad / 3:2 iPhone 4S): Day + Month stacked tightly right above Giant date
+                removeClasses(container, ['date-strip-horizontal', 'date-block-inline-labels']);
+                container.classList.add('date-strip-vertical');
+                clearDateInlineStyles();
+
+                var sidebarW = Math.max(15 * vmin, availableSpace - 3 * vmin);
+                var sidebarH = Math.min(84 * vmin, vh - 4 * vmin);
+                if (dateContainer) {
+                    dateContainer.style.width = sidebarW + 'px';
+                    dateContainer.style.height = sidebarH + 'px';
+                }
+
+                var vertNumFont = Math.min(sidebarW / 1.24, minDimension * 0.30, sidebarH * 0.44);
+                var vertMaxRatio = activeDateFull ? 0.32 : 0.44;
+                var vertLabelFont = Math.min(sidebarW / labelWidthDivisor, vertNumFont * vertMaxRatio);
+
+                if (dateLabels) {
+                    dateLabels.style.marginBottom = Math.max(6, Math.round(vertNumFont * 0.08)) + 'px';
+                }
+                if (dateDay) {
+                    dateDay.style.fontSize = vertLabelFont + 'px';
+                }
+                if (dateMonth) {
+                    dateMonth.style.fontSize = vertLabelFont + 'px';
+                }
+                if (dateNumber) {
+                    dateNumber.style.fontSize = vertNumFont + 'px';
                 }
             } else {
-                dateW = Math.min(60 * vmin, vw);
-                dateH = Math.min(80 * vmin, Math.max(20 * vmin, vh - minDimension - 8 * vmin));
-                if (dateContainer) {
-                    dateContainer.style.marginTop = (3 * vmin) + 'px';
+                // Classic squarish block (16:9 TV/desktop, 2:1 modern phones): Tight labels directly above Giant date
+                removeClasses(container, ['date-strip-horizontal', 'date-strip-vertical']);
+                clearDateInlineStyles();
+
+                if (!activeDateFull) {
+                    container.classList.add('date-block-inline-labels');
+                } else {
+                    container.classList.remove('date-block-inline-labels');
                 }
-            }
 
-            if (dateContainer) {
-                dateContainer.style.width = dateW + 'px';
-                dateContainer.style.height = dateH + 'px';
-            }
+                var dateW;
+                var dateH;
+                if (isLandscape) {
+                    dateW = Math.min(62 * vmin, Math.max(15 * vmin, availableSpace - 4 * vmin));
+                    dateH = Math.min(82 * vmin, vh);
+                } else {
+                    dateW = Math.min(86 * vmin, vw - 6 * vmin);
+                    dateH = Math.min(82 * vmin, Math.max(20 * vmin, availableSpace - 6 * vmin));
+                    if (dateContainer) {
+                        dateContainer.style.marginTop = (2 * vmin) + 'px';
+                    }
+                }
+                if (dateContainer) {
+                    dateContainer.style.width = dateW + 'px';
+                    dateContainer.style.height = dateH + 'px';
+                }
 
-            var cqmin = Math.min(dateW, dateH) / 100;
-            if (dateDayMonth) {
-                dateDayMonth.style.fontSize = Math.min(12 * vmin, 20 * cqmin) + 'px';
-            }
-            if (dateNumber) {
-                dateNumber.style.fontSize = Math.min(50 * vmin, 80 * cqmin) + 'px';
-                dateNumber.style.marginTop = (2 * vmin) + 'px';
+                var blockNumFont = Math.min(48 * vmin, dateW / 1.25, dateH * 0.56);
+                var blockLabelFont = activeDateFull
+                    ? Math.min(11 * vmin, dateW / 5.4, blockNumFont * 0.28)
+                    : Math.min(13 * vmin, dateW / 4.2, blockNumFont * 0.34);
+
+                if (dateLabels) {
+                    dateLabels.style.marginBottom = Math.max(6, Math.round(blockNumFont * 0.06)) + 'px';
+                }
+                if (dateDay) {
+                    dateDay.style.fontSize = blockLabelFont + 'px';
+                }
+                if (dateMonth) {
+                    dateMonth.style.fontSize = blockLabelFont + 'px';
+                }
+                if (dateNumber) {
+                    dateNumber.style.fontSize = blockNumFont + 'px';
+                }
             }
         }
 
@@ -552,6 +687,17 @@
         }
     }
 
+    function updateDateFormatVisibility(showDate) {
+        if (!dateFormatContainer) {
+            return;
+        }
+        if (showDate) {
+            dateFormatContainer.classList.add('visible');
+        } else {
+            dateFormatContainer.classList.remove('visible');
+        }
+    }
+
     function populateSettingsForm() {
         if (styleSelect) {
             styleSelect.innerHTML = '';
@@ -575,6 +721,10 @@
         }
         if (dateCheckbox) {
             dateCheckbox.checked = previousDate;
+            updateDateFormatVisibility(previousDate);
+        }
+        if (dateFullCheckbox) {
+            dateFullCheckbox.checked = previousDateFull;
         }
     }
 
@@ -587,6 +737,7 @@
         previousSeconds = getSecondsFromUrlOrDefault();
         previousSecondsMode = getSecondsModeFromUrlOrDefault();
         previousDate = getDateFromUrlOrDefault();
+        previousDateFull = getDateFullFromUrlOrDefault();
 
         populateSettingsForm();
         isSettingsOpen = true;
@@ -625,6 +776,9 @@
             if (previousDate !== null) {
                 applyDate(previousDate, false, true);
             }
+            if (previousDateFull !== null) {
+                applyDateFull(previousDateFull, false, true);
+            }
         }
 
         previousStyle = null;
@@ -632,6 +786,7 @@
         previousSeconds = null;
         previousSecondsMode = null;
         previousDate = null;
+        previousDateFull = null;
     }
 
     function saveSettings() {
@@ -640,19 +795,22 @@
         var nextSeconds = secondsCheckbox ? secondsCheckbox.checked : getSecondsFromUrlOrDefault();
         var nextSecondsMode = (secondsModeSelect && secondsModeSelect.value) ? secondsModeSelect.value : getSecondsModeFromUrlOrDefault();
         var nextDate = dateCheckbox ? dateCheckbox.checked : getDateFromUrlOrDefault();
+        var nextDateFull = dateFullCheckbox ? dateFullCheckbox.checked : getDateFullFromUrlOrDefault();
 
         applyStyle(nextStyle, true, true);
         applyTheme(nextTheme, true, true);
         applySeconds(nextSeconds, true, true);
         applySecondsMode(nextSecondsMode, true, true);
         applyDate(nextDate, true, true);
+        applyDateFull(nextDateFull, true, true);
 
         updateUrlParameters({
             style: nextStyle,
             theme: nextTheme,
             seconds: nextSeconds,
             secondsMode: nextSecondsMode,
-            date: nextDate
+            date: nextDate,
+            dateFull: nextDateFull
         });
 
         closeSettings(false);
@@ -664,6 +822,7 @@
         applyTheme(getThemeFromUrlOrDefault(), false, true);
         applySeconds(getSecondsFromUrlOrDefault(), false, true);
         applySecondsMode(getSecondsModeFromUrlOrDefault(), false, true);
+        applyDateFull(getDateFullFromUrlOrDefault(), false, true);
         applyDate(getDateFromUrlOrDefault(), false, true);
     }
 
@@ -770,7 +929,15 @@
 
         if (dateCheckbox) {
             dateCheckbox.addEventListener('change', function (e) {
-                applyDate(e.target.checked, false, true);
+                var show = e.target.checked;
+                applyDate(show, false, true);
+                updateDateFormatVisibility(show);
+            });
+        }
+
+        if (dateFullCheckbox) {
+            dateFullCheckbox.addEventListener('change', function (e) {
+                applyDateFull(e.target.checked, false, true);
             });
         }
 

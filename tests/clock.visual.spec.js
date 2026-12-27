@@ -18,6 +18,12 @@ const VISUAL_SCENARIOS = [
     { name: 'pill-no-seconds-ipad', hash: '#style=pill&theme=dark&date=true&seconds=false&secondsMode=digital', viewport: { width: 1024, height: 768 }, expectDate: 'outside', expectSeconds: false, expectTheme: 'dark' },
     { name: 'ank-dark-iphone4s-portrait', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 320, height: 480 }, expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
     { name: 'pill-dark-iphone4s-landscape', hash: '#style=pill&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 480, height: 320 }, expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
+    { name: 'ank-dark-ipad-portrait', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 768, height: 1024 }, expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
+    { name: 'ank-dark-modern-ipad-landscape', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 1194, height: 834 }, expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
+    { name: 'ank-dark-modern-ipad-portrait', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 834, height: 1194 }, expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
+    { name: 'ank-dark-modern-phone-portrait', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 390, height: 844 }, expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
+    { name: 'ank-dark-desktop-wide', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 1280, height: 720 }, expectDate: 'outside', expectSeconds: true, expectTheme: 'dark' },
+    { name: 'ank-date-inside-square', hash: '#style=ank&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 600, height: 600 }, expectDate: 'inside', expectSeconds: true, expectTheme: 'dark' },
     { name: 'roman-date-inside-square', hash: '#style=roman&theme=dark&date=true&seconds=true&secondsMode=digital', viewport: { width: 600, height: 600 }, expectDate: 'inside', expectSeconds: true, expectTheme: 'dark' }
 ];
 
